@@ -434,24 +434,38 @@ $(function () {
 			}
 			return ids, true
 		}
-		if params.GetFieldValue("untest_broad") != "1" {
-			return nil, false
+		// 报告“失败/未执行用例”下钻：真实字段条件（test_result/module）+ 引入版本/产品线口径。
+		// untest_broad=1（未执行补集）或携带统计口径时生效，返回完整 ID 列表覆盖默认字段过滤。
+		if params.GetFieldValue("untest_broad") == "1" ||
+			params.GetFieldValue("stat_intro_versions") != "" ||
+			params.GetFieldValue("stat_product") != "" {
+			q := models.Orm.Table("test_case").Where("deleted_at IS NULL")
+			if params.GetFieldValue("untest_broad") == "1" {
+				q = q.Where("test_result NOT IN (?)", []string{"pass", "part", "fail", "deprecated", "unmerged"})
+			} else if result := params.GetFieldValue("test_result"); result != "" {
+				q = q.Where("test_result = ?", result)
+			}
+			if module := params.GetFieldValue("module"); module != "" {
+				q = q.Where("module LIKE ?", "%"+module+"%")
+			}
+			if iv := params.GetFieldValue("stat_intro_versions"); iv != "" {
+				q = q.Where("intro_version IN (?)", splitFilterValues(iv))
+			}
+			if prod := params.GetFieldValue("stat_product"); prod != "" {
+				q = q.Where("product IN (?)", splitFilterValues(prod))
+			}
+			var idInts []int
+			if err := q.Pluck("id", &idInts).Error; err != nil {
+				biz.Logger.Error("用例统计失败/未执行下钻查询失败: %v", err)
+				return nil, false
+			}
+			ids := make([]string, 0, len(idInts))
+			for _, id := range idInts {
+				ids = append(ids, strconv.Itoa(id))
+			}
+			return ids, true
 		}
-		q := models.Orm.Table("test_case").
-			Where("deleted_at IS NULL AND test_result NOT IN (?)", []string{"pass", "part", "fail", "deprecated", "unmerged"})
-		if module := params.GetFieldValue("module"); module != "" {
-			q = q.Where("module LIKE ?", "%"+module+"%")
-		}
-		var idInts []int
-		if err := q.Pluck("id", &idInts).Error; err != nil {
-			biz.Logger.Error("未执行补集过滤查询失败: %v", err)
-			return nil, false
-		}
-		ids := make([]string, 0, len(idInts))
-		for _, id := range idInts {
-			ids = append(ids, strconv.Itoa(id))
-		}
-		return ids, true
+		return nil, false
 	})
 
 	info.SetTable("test_case").SetTitle(biz.T("test_case.title")).SetDescription(biz.T("test_case.description"))
