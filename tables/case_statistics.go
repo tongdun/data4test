@@ -69,6 +69,18 @@ func GetCaseStatisticsTable(ctx *context.Context) table.Table {
 	info.AddField(biz.T("common.deleted_at"), "deleted_at", db.Timestamp).
 		FieldHide()
 
+	// 复制定义（成功后自动刷新列表）
+	info.AddActionButton(template.HTML(biz.T("common.btn_copy")), ajaxWithReload("case_statistics_copy",
+		func(ctx *context.Context) (success bool, msg string, data interface{}) {
+			id := ctx.FormValue("id")
+			userName := auth.Auth(ctx).Name
+			err := biz.CopyCaseStatistics(id, userName)
+			if err == nil {
+				return true, biz.T("common.operate_success"), ""
+			}
+			return false, fmt.Sprintf(biz.T("common.copy_fail"), id, err), ""
+		}))
+
 	// 开始统计（异步触发）
 	info.AddActionButton(template.HTML(biz.T("case_statistics.btn_start")), action.Ajax("case_statistics_run",
 		func(ctx *context.Context) (success bool, msg string, data interface{}) {

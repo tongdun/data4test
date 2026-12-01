@@ -49,6 +49,35 @@ func GetCaseStatisticsName(id int) string {
 	return ""
 }
 
+// CopyCaseStatistics 复制用例统计定义：复制名称/统计定义/计划/引入版/产品线/备注，
+// 状态重置为未统计，创建人改为当前用户，时间戳由数据库默认值填充
+func CopyCaseStatistics(id, userName string) (err error) {
+	var cs CaseStatistics
+	models.Orm.Table("case_statistics").Where("id = ?", id).Find(&cs)
+	if cs.Id == 0 {
+		err = fmt.Errorf(T("case_statistics.not_found"))
+		Logger.Error("%s", err)
+		return
+	}
+
+	newCS := CaseStatistics4Copy{
+		Name:          fmt.Sprintf(T("common.copy_suffix"), cs.Name),
+		Definition:    cs.Definition,
+		Plan:          cs.Plan,
+		IntroVersions: cs.IntroVersions,
+		Product:       cs.Product,
+		Status:        "none",
+		Creator:       userName,
+		Remark:        cs.Remark,
+	}
+
+	err = models.Orm.Table("case_statistics").Create(&newCS).Error
+	if err != nil {
+		Logger.Error("%s", err)
+	}
+	return
+}
+
 // ParseCaseStatisticsDefinition 解析统计定义 YAML
 // 支持格式（ext_info 为保留键，可选；其余顶层键 = 一级菜单名）：
 //

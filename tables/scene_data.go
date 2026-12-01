@@ -102,7 +102,7 @@ func GetSceneDataTable(ctx *context.Context) table.Table {
 	info.AddField(biz.T("common.deleted_at"), "deleted_at", db.Timestamp).
 		FieldHide()
 
-	info.AddButton(template2.HTML(biz.T("common.btn_copy")), icon.Android, action.Ajax("scenedata_batch_copy",
+	info.AddButton(template2.HTML(biz.T("common.btn_copy")), icon.Android, ajaxWithReload("scenedata_batch_copy",
 		func(ctx *context.Context) (success bool, msg string, data interface{}) {
 			idStr := ctx.FormValue("ids")
 			var status string
@@ -122,13 +122,13 @@ func GetSceneDataTable(ctx *context.Context) table.Table {
 				if err := biz.CopySceneData(id, userNameSub); err == nil {
 					status = biz.T("common.operate_success")
 				} else {
-					status = fmt.Sprintf("%s: %s: %s", biz.T("common.copy_fail"), id, err)
+					status = fmt.Sprintf(biz.T("common.copy_fail"), id, err)
 					return false, status, ""
 				}
 			}
 			return true, status, ""
 		}))
-	info.AddActionButton(template2.HTML(biz.T("common.btn_copy")), action.Ajax("data_copy",
+	info.AddActionButton(template2.HTML(biz.T("common.btn_copy")), ajaxWithReload("data_copy",
 		func(ctx *context.Context) (success bool, msg string, data interface{}) {
 			id := ctx.FormValue("id")
 			var status string
@@ -137,7 +137,7 @@ func GetSceneDataTable(ctx *context.Context) table.Table {
 			if err := biz.CopySceneData(id, userNameSub); err == nil {
 				status = biz.T("common.operate_success")
 			} else {
-				status = fmt.Sprintf("%s: %s: %s", biz.T("common.copy_fail"), id, err)
+				status = fmt.Sprintf(biz.T("common.copy_fail"), id, err)
 			}
 			return true, status, ""
 		}))

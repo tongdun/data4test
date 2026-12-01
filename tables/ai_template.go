@@ -11,7 +11,6 @@ import (
 	"github.com/GoAdminGroup/go-admin/template"
 	"github.com/GoAdminGroup/go-admin/template/icon"
 	"github.com/GoAdminGroup/go-admin/template/types"
-	"github.com/GoAdminGroup/go-admin/template/types/action"
 	"github.com/GoAdminGroup/go-admin/template/types/form"
 	editType "github.com/GoAdminGroup/go-admin/template/types/table"
 	template2 "html/template"
@@ -98,7 +97,7 @@ func GetAiTemplateTable(ctx *context.Context) table.Table {
 	info.AddField(biz.T("common.deleted_at"), "deleted_at", db.Timestamp).
 		FieldHide()
 
-	info.AddButton(template2.HTML(biz.T("common.btn_copy")), icon.Android, action.Ajax("ai_template_batch_copy",
+	info.AddButton(template2.HTML(biz.T("common.btn_copy")), icon.Android, ajaxWithReload("ai_template_batch_copy",
 		func(ctx *context.Context) (success bool, msg string, data interface{}) {
 			idStr := ctx.FormValue("ids")
 			var status string
@@ -125,7 +124,7 @@ func GetAiTemplateTable(ctx *context.Context) table.Table {
 			return true, status, ""
 		}))
 
-	info.AddActionButton(template2.HTML(biz.T("common.btn_copy")), action.Ajax("ai_template_copy",
+	info.AddActionButton(template2.HTML(biz.T("common.btn_copy")), ajaxWithReload("ai_template_copy",
 		func(ctx *context.Context) (success bool, msg string, data interface{}) {
 			id := ctx.FormValue("id")
 			var status string

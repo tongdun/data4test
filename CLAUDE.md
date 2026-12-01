@@ -30,6 +30,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ### 变更日志
 - 写变更日志时，先通过 `git log --since/--until` 查看指定日期范围的提交记录，再按日期分组整理
 - 日志格式：`#### 2026年X月X日` 日期标题 + 编号列表，每项以 `[Feature]`/`[Bug]`/`[Optimize]` 分类
+- 日志条目保持简洁：只写变更要点，不展开过多实现细节
 - 写入文件 `mgmt/doc/file/update/change_log.md`，按日期倒序插入新条目
 
 ### 提交规范

@@ -124,7 +124,7 @@ func GetPlaybookTable(ctx *context.Context) table.Table {
 	info.AddField(biz.T("common.deleted_at"), "deleted_at", db.Timestamp).
 		FieldHide()
 
-	info.AddButton(template2.HTML(biz.T("common.btn_copy")), icon.Android, action.Ajax("playbook_batch_copy",
+	info.AddButton(template2.HTML(biz.T("common.btn_copy")), icon.Android, ajaxWithReload("playbook_batch_copy",
 		func(ctx *context.Context) (success bool, msg string, data interface{}) {
 			idStr := ctx.FormValue("ids")
 			var status string
@@ -144,14 +144,14 @@ func GetPlaybookTable(ctx *context.Context) table.Table {
 				if err := biz.CopyPlaybook(id, userNameSub); err == nil {
 					status = biz.T("common.operate_success")
 				} else {
-					status = fmt.Sprintf("%s: %s: %s", biz.T("common.copy_fail"), id, err)
+					status = fmt.Sprintf(biz.T("common.copy_fail"), id, err)
 					return false, status, ""
 				}
 			}
 			return true, status, ""
 		}))
 
-	info.AddActionButton(template2.HTML(biz.T("common.btn_copy")), action.Ajax("playbook_copy",
+	info.AddActionButton(template2.HTML(biz.T("common.btn_copy")), ajaxWithReload("playbook_copy",
 		func(ctx *context.Context) (success bool, msg string, data interface{}) {
 			id := ctx.FormValue("id")
 			var status string
@@ -160,7 +160,7 @@ func GetPlaybookTable(ctx *context.Context) table.Table {
 			if err := biz.CopyPlaybook(id, userNameSub); err == nil {
 				status = biz.T("common.operate_success")
 			} else {
-				status = fmt.Sprintf("%s: %s: %s", biz.T("common.copy_fail"), id, err)
+				status = fmt.Sprintf(biz.T("common.copy_fail"), id, err)
 			}
 			return true, status, ""
 		}))
