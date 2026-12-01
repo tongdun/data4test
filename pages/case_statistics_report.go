@@ -91,7 +91,7 @@ func renderCaseStatisticsReport(ctx *gin.Context, csData biz.CaseStatisticsRepor
 		`</div>`
 
 	// ===== 模块维度总表 =====
-	moduleTable := caseStatModuleTable(csData.ModuleStats, dataLocale)
+	moduleTable := caseStatModuleTable(csData.ModuleStats, dataLocale, csData.Overview.IntroVersions, csData.Overview.Product)
 
 	// ===== 用例执行者统计列表 =====
 	executorTable := caseStatExecutorTable(csData.ExecutorStats, csData.Overview.IntroVersions, csData.Overview.Product)
@@ -229,7 +229,7 @@ func caseStatCountLabel(name string) string {
 }
 
 // caseStatModuleTable 按模块统计用例执行表
-func caseStatModuleTable(items []biz.CaseStatModuleItem, dataLocale string) string {
+func caseStatModuleTable(items []biz.CaseStatModuleItem, dataLocale, introVersions, product string) string {
 	headers := []string{
 		biz.T("case_statistics.level1"),
 		biz.T("case_statistics.level2"),
@@ -258,11 +258,11 @@ func caseStatModuleTable(items []biz.CaseStatModuleItem, dataLocale string) stri
 
 		failCell := fmt.Sprintf("%d", item.Fail)
 		if item.Fail > 0 {
-			failCell = fmt.Sprintf(`<a href="/admin/info/test_case?test_result=fail&module=%s" target="_blank" style="color:red">%d</a>`, template.URLQueryEscaper(item.Module), item.Fail)
+			failCell = fmt.Sprintf(`<a href="%s" target="_blank" style="color:red">%d</a>`, caseStatDrillURL("fail", item.Module, introVersions, product), item.Fail)
 		}
 		untestCell := fmt.Sprintf("%d", item.Untest)
 		if item.Untest > 0 {
-			untestCell = fmt.Sprintf(`<a href="/admin/info/test_case?untest_broad=1&module=%s" target="_blank">%d</a>`, template.URLQueryEscaper(item.Module), item.Untest)
+			untestCell = fmt.Sprintf(`<a href="%s" target="_blank">%d</a>`, caseStatDrillURL("untest", item.Module, introVersions, product), item.Untest)
 		}
 
 		rows = append(rows, fmt.Sprintf(`<tr><td>%s</td><td>%s</td><td>%s</td><td>%d</td><td>%d</td><td>%d</td><td>%s</td><td>%d</td><td>%d</td><td>%s</td><td>%.1f%%</td><td>%.1f%%</td></tr>`,
@@ -352,9 +352,33 @@ func caseStatCountTable(title, extKey string, items []biz.CountItem, colClass, i
 	return `<div class="` + colClass + `">` + reportCard(title, "", reportTable(headers, rows)) + `</div>`
 }
 
+// caseStatDrillURL 构造用例统计报告下钻链接，携带报告统计口径（引入版本/产品线）。
+// result 为 fail 或 untest：fail 用真实字段 test_result 以便筛选框回显「失败」，
+// untest 是补集（含空值），用虚拟标记 untest_broad=1 表达。module 用真实字段回显模块筛选。
+// introVersions/product 为多值口径，单选框无法回显，仍走虚拟参数 stat_intro_versions/stat_product。
+func caseStatDrillURL(result, module, introVersions, product string) string {
+	var href string
+	if result == "untest" {
+		href = "/admin/info/test_case?untest_broad=1"
+	} else {
+		href = "/admin/info/test_case?test_result=" + template.URLQueryEscaper(result)
+	}
+	if module != "" {
+		href += "&module=" + template.URLQueryEscaper(module)
+	}
+	if introVersions != "" {
+		href += "&stat_intro_versions=" + template.URLQueryEscaper(introVersions)
+	}
+	if product != "" {
+		href += "&stat_product=" + template.URLQueryEscaper(product)
+	}
+	return href
+}
+
 // caseStatDrilldown 失败用例下钻（含备注）
 func caseStatDrilldown(csData biz.CaseStatisticsReportData, dataLocale string) string {
-	return caseStatDetailBox(biz.T("case_statistics.fail_cases"), "/admin/info/test_case?test_result=fail", dataLocale, csData.FailCases)
+	url := caseStatDrillURL("fail", "", csData.Overview.IntroVersions, csData.Overview.Product)
+	return caseStatDetailBox(biz.T("case_statistics.fail_cases"), url, dataLocale, csData.FailCases)
 }
 
 // caseStatDetailBox 单个用例明细列表（失败/未执行），含备注列
