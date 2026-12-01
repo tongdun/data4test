@@ -18,6 +18,9 @@
 .upload-area .icon { font-size:32px; color:#999; margin-bottom:8px; }
 .upload-area .text { color:#666; font-size:14px; }
 .upload-area .hint { color:#999; font-size:12px; margin-top:6px; }
+.upload-area .img-hint-divider { height:1px; background:#f0f0f0; margin:14px 0; }
+.upload-area .img-hint-merged { text-align:left; font-size:12px; color:#666; line-height:1.9; }
+.upload-area .img-hint-merged b { color:#2d8cf0; }
 .file-selected { background:#f6f8fa; border:1px solid #e1e4e8; border-radius:6px; padding:10px 14px; margin-bottom:16px; display:none; align-items:center; gap:12px; }
 .file-selected .name { flex:1; font-size:14px; color:#333; word-break:break-all; }
 .file-selected .remove { color:#999; cursor:pointer; font-size:18px; line-height:1; }
@@ -89,12 +92,14 @@ table.conflict-table th { background:#fff2f0; color:#a8071a; }
     </div>
 
     <div class="form-row">
-      <label>上传图片压缩包（选填）</label>
+      <label>上传图片 / 截图（选填）</label>
       <div class="upload-area" id="imageDropZone">
         <input type="file" id="imageInput" accept=".zip">
         <div class="icon">🖼️</div>
         <div class="text">点击选择图片压缩包或拖拽到此处</div>
         <div class="hint">图片按「编号_N.format」命名，如 TC_001_1.png</div>
+        <div class="img-hint-divider"></div>
+        <div class="img-hint-merged">ℹ️ <b>也可直接嵌进 Excel：</b>截图需「嵌入单元格」、一格一图，放在「测试过程」列及其右侧，导入时从左到右依次读取。</div>
       </div>
       <div class="file-selected" id="imageSelected">
         <span class="name" id="imageName"></span>
