@@ -2399,37 +2399,8 @@ func startServer() {
 			"data": map[string]string{"status": status, "message": message},
 		})
 	})
-	// 加入编排：把选中任务追加到目标编排末尾
-	joinOrchestration := func(c *gin.Context) {
-		orchestrationId := c.PostForm("orchestration_id")
-		ids := c.PostForm("ids")
-		if len(strings.TrimSpace(ids)) == 0 || ids == "," {
-			ids = c.PostForm("id")
-		}
-		if len(strings.TrimSpace(orchestrationId)) == 0 {
-			c.JSON(http.StatusBadRequest, map[string]interface{}{
-				"code": 400,
-				"msg":  biz.T("task_orchestration.join_select"),
-				"data": map[string]string{},
-			})
-			return
-		}
-		added, skipped, err := biz.AddTasksToOrchestration(orchestrationId, ids)
-		if err != nil {
-			c.JSON(http.StatusBadRequest, map[string]interface{}{
-				"code": 400,
-				"msg":  err.Error(),
-				"data": map[string]string{},
-			})
-			return
-		}
-		c.JSON(http.StatusOK, map[string]interface{}{
-			"code": 200,
-			"msg":  fmt.Sprintf(biz.T("task_orchestration.join_success"), added, skipped),
-			"data": map[string]string{},
-		})
-	}
-	registerOrchestrationJoinRoutes(r, joinOrchestration)
+	// 定时任务列表：加入编排按钮的接口与权限校验
+	tables.RegisterScheduleOrchestrationJoinRoutes(r)
 
 	// 测试用例导入Excel-获取可选模板列表
 	r.GET("/case_import_templates", func(c *gin.Context) {

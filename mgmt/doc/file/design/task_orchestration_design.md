@@ -295,7 +295,7 @@ DDL 与菜单/权限种子**只追加到 `mgmt/sql/update.sql` 末尾**；`mgmt/
 - `biz/archive_import.go`：归档解压与安全限额（同时被任务导入复用）；
 - `biz/task_run_dependencies.go`：任务执行前的依赖解析与校验；
 - `biz/run_errors.go`：执行错误合并工具；
-- `orchestration_join.go`：任务列表「加入编排」接口（含权限守卫）；
+- `tables/schedule.go`：定时任务列表「加入编排」按钮、接口注册、请求处理与权限守卫；
 - `tables/task_orchestration.go`：GoAdmin 列表/表单/详情；
 - `pages/task_orchestration_dashboard.go`：编排报告渲染与最近一次报告跳转；
 - `html/task_orchestration_import.html`：导入页。
@@ -501,8 +501,8 @@ JSON 结构：
 
 - `biz/task_orchestration_define.go`、`biz/task_orchestration.go`、`biz/task_orchestration_run.go`、`biz/task_orchestration_report.go`
 - `biz/task_orchestration_transfer_define.go`、`biz/task_orchestration_transfer.go`（导入/导出 DTO、依赖闭包、检查与确认）
-- `biz/archive_import.go`、`biz/task_run_dependencies.go`、`biz/run_errors.go`、`orchestration_join.go`
-- `biz/orchestration_p1_test.go`、`orchestration_join_test.go`（编排单测）
+- `biz/archive_import.go`、`biz/task_run_dependencies.go`、`biz/run_errors.go`、`tables/schedule.go`
+- `biz/orchestration_p1_test.go`、`tables/schedule_test.go`（编排单测）
 - `tables/task_orchestration.go`
 - `pages/task_orchestration_dashboard.go`（编排报告渲染 + 最近一次报告跳转）
 - `html/task_orchestration_import.html`（上传检查、冲突选择、导入结果）

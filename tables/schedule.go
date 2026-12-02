@@ -4,8 +4,11 @@ import (
 	"data4test/biz"
 	"fmt"
 	"github.com/GoAdminGroup/go-admin/context"
+	"github.com/GoAdminGroup/go-admin/engine"
 	"github.com/GoAdminGroup/go-admin/modules/auth"
+	"github.com/GoAdminGroup/go-admin/modules/config"
 	"github.com/GoAdminGroup/go-admin/modules/db"
+	adminModels "github.com/GoAdminGroup/go-admin/plugins/admin/models"
 	form2 "github.com/GoAdminGroup/go-admin/plugins/admin/modules/form"
 	"github.com/GoAdminGroup/go-admin/plugins/admin/modules/table"
 	template2 "github.com/GoAdminGroup/go-admin/template"
@@ -14,7 +17,10 @@ import (
 	"github.com/GoAdminGroup/go-admin/template/types/action"
 	"github.com/GoAdminGroup/go-admin/template/types/form"
 	editType "github.com/GoAdminGroup/go-admin/template/types/table"
+	"github.com/gin-gonic/gin"
 	"html/template"
+	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -645,4 +651,58 @@ func GetScheduleTable(ctx *context.Context) table.Table {
 	detail.SetTable("schedule").SetTitle(biz.T("schedule.title")).SetDescription(biz.T("schedule.detail_title"))
 
 	return schedule
+}
+
+// RegisterScheduleOrchestrationJoinRoutes 注册定时任务列表中批量和单行「加入编排」接口。
+func RegisterScheduleOrchestrationJoinRoutes(router *gin.Engine) {
+	guard := orchestrationJoinAuthorization(engine.User)
+	router.POST("/orchestration_join", guard, joinScheduleToOrchestration)
+	router.POST("/orchestration_join_row", guard, joinScheduleToOrchestration)
+}
+
+// orchestrationJoinAuthorization 要求登录并具备目标编排的编辑权限。
+func orchestrationJoinAuthorization(getUser func(interface{}) (adminModels.UserModel, bool)) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		user, loggedIn := getUser(c)
+		if !loggedIn || user.Id == 0 || strings.TrimSpace(user.Name) == "" {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"code": 401, "msg": biz.T("error.unauthorized")})
+			return
+		}
+		params := url.Values{"id": {c.PostForm("orchestration_id")}}
+		if !auth.CheckPermissions(user, config.Url("/edit/task_orchestration"), http.MethodPost, params) {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"code": 403, "msg": biz.T("error.permission_denied")})
+			return
+		}
+		c.Next()
+	}
+}
+
+func joinScheduleToOrchestration(c *gin.Context) {
+	orchestrationId := c.PostForm("orchestration_id")
+	ids := c.PostForm("ids")
+	if len(strings.TrimSpace(ids)) == 0 || ids == "," {
+		ids = c.PostForm("id")
+	}
+	if len(strings.TrimSpace(orchestrationId)) == 0 {
+		c.JSON(http.StatusBadRequest, map[string]interface{}{
+			"code": 400,
+			"msg":  biz.T("task_orchestration.join_select"),
+			"data": map[string]string{},
+		})
+		return
+	}
+	added, skipped, err := biz.AddTasksToOrchestration(orchestrationId, ids)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, map[string]interface{}{
+			"code": 400,
+			"msg":  err.Error(),
+			"data": map[string]string{},
+		})
+		return
+	}
+	c.JSON(http.StatusOK, map[string]interface{}{
+		"code": 200,
+		"msg":  fmt.Sprintf(biz.T("task_orchestration.join_success"), added, skipped),
+		"data": map[string]string{},
+	})
 }

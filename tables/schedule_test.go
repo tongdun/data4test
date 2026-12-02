@@ -1,10 +1,12 @@
-package main
+package tables
 
 import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	// Match main's adapter registration so engine.User can read Gin requests.
+	_ "github.com/GoAdminGroup/go-admin/adapter/gin"
 	adminModels "github.com/GoAdminGroup/go-admin/plugins/admin/models"
 	"github.com/gin-gonic/gin"
 )
@@ -51,16 +53,12 @@ func TestOrchestrationJoinRequiresEditPermission(t *testing.T) {
 func TestBothOrchestrationJoinRoutesRejectAnonymousRequests(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	writes := 0
-	registerOrchestrationJoinRoutes(router, func(c *gin.Context) { writes++; c.Status(http.StatusOK) })
+	RegisterScheduleOrchestrationJoinRoutes(router)
 	for _, path := range []string{"/orchestration_join", "/orchestration_join_row"} {
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, httptest.NewRequest(http.MethodPost, path, nil))
 		if response.Code != http.StatusUnauthorized {
 			t.Fatalf("%s status=%d", path, response.Code)
 		}
-	}
-	if writes != 0 {
-		t.Fatal("anonymous request reached mutation handler")
 	}
 }
