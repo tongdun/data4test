@@ -498,7 +498,8 @@ func AutoFillCaseExecutorTime(id, testResult, testTime, userName string, isSingl
 		}
 	} else {
 		// 编辑页保存：操作测试结果 → 自动更新测试时间 + 执行者
-		if testResult != orig.TestResult {
+		// 排除提交空值：历史非法结果（如终稿/阻塞）回显不到单选框，提交为空会被误判成结果变更
+		if testResult != "" && testResult != orig.TestResult {
 			updates["test_time"] = time.Now().Format(baseFormat)
 			updates["case_executor"] = userName
 		} else if testTime != orig.TestTime {
