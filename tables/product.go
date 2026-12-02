@@ -159,7 +159,7 @@ func GetProductTable(ctx *context.Context) table.Table {
 			return true, status, ""
 		}))
 
-	info.AddButton(template2.HTML(biz.T("common.btn_copy")), icon.Android, action.Ajax("product_batch_copy",
+	info.AddButton(template2.HTML(biz.T("common.btn_copy")), icon.Android, ajaxWithReload("product_batch_copy",
 		func(ctx *context.Context) (success bool, msg string, data interface{}) {
 			idStr := ctx.FormValue("ids")
 			var status string
@@ -179,14 +179,14 @@ func GetProductTable(ctx *context.Context) table.Table {
 				if err := biz.CopyProduct(id, userNameSub); err == nil {
 					status = biz.T("product.copy_success")
 				} else {
-					status = fmt.Sprintf("%s: %s: %s", biz.T("common.copy_fail"), id, err)
+					status = fmt.Sprintf(biz.T("common.copy_fail"), id, err)
 					return false, status, ""
 				}
 			}
 			return true, status, ""
 		}))
 
-	info.AddActionButton(template2.HTML(biz.T("common.btn_copy")), action.Ajax("product_copy",
+	info.AddActionButton(template2.HTML(biz.T("common.btn_copy")), ajaxWithReload("product_copy",
 		func(ctx *context.Context) (success bool, msg string, data interface{}) {
 			id := ctx.FormValue("id")
 			var status string
@@ -195,7 +195,7 @@ func GetProductTable(ctx *context.Context) table.Table {
 			if err := biz.CopyProduct(id, userNameSub); err == nil {
 				status = biz.T("product.copy_success")
 			} else {
-				status = fmt.Sprintf("%s: %s: %s", biz.T("common.copy_fail"), id, err)
+				status = fmt.Sprintf(biz.T("common.copy_fail"), id, err)
 			}
 			return true, status, ""
 		}))

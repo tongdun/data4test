@@ -1603,13 +1603,20 @@ func RunPlaybookByFiles(files []FileEntry, name, product string, sceneType, runN
 		runNum = 1
 	}
 
-	// 将每个数据文件内容写入临时文件
+	// 将每个数据文件内容写入请求级唯一临时目录，执行完成后由 defer 统一清理，避免残留 /tmp
+	tempDir, err := ioutil.TempDir("", "cli_playbook_")
+	if err != nil {
+		Logger.Error("create temp dir error: %v", err)
+		return
+	}
+	defer os.RemoveAll(tempDir)
+
 	var tempApis []string
 	for _, file := range files {
 		if len(file.Name) == 0 || len(file.Content) == 0 {
 			continue
 		}
-		tempFilePath := fmt.Sprintf("%s/%s", os.TempDir(), file.Name)
+		tempFilePath := fmt.Sprintf("%s/%s", tempDir, path.Base(file.Name))
 		err = ioutil.WriteFile(tempFilePath, file.Content, 0644)
 		if err != nil {
 			Logger.Error("write temp file error: %v", err)

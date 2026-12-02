@@ -1,10 +1,14 @@
 package biz
 
 import (
+	"archive/tar"
 	"bufio"
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/ioutil"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -147,6 +151,22 @@ func cliInitDB() error {
 func runCLI(args []string) int {
 	opts := parseCliRunFlags(args)
 
+	// --task / --playbook / --data 只能指定其一
+	filterSet := 0
+	if opts.taskFilter != "" {
+		filterSet++
+	}
+	if opts.playbookFilter != "" {
+		filterSet++
+	}
+	if opts.dataFilter != "" {
+		filterSet++
+	}
+	if filterSet > 1 {
+		fmt.Fprintf(os.Stderr, "[cli] %s\n", T("cli.mutual_exclusive"))
+		return 1
+	}
+
 	// 语种：--language 覆盖 config.json 默认（biz init 已按默认语种初始化）
 	if opts.language != "" {
 		SetLocale(opts.language)
@@ -157,6 +177,17 @@ func runCLI(args []string) int {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[cli] %v\n", err)
 		return 1
+	}
+
+	// 目录输入：打包成临时 .tgz，复用压缩包导入链路（Web 导入仍仅支持压缩包）
+	if st, statErr := os.Stat(pkg); statErr == nil && st.IsDir() {
+		tmpPkg, packErr := cliDirToArchive(pkg)
+		if packErr != nil {
+			fmt.Fprintf(os.Stderr, "[cli] %v\n", packErr)
+			return 1
+		}
+		defer os.Remove(tmpPkg)
+		pkg = tmpPkg
 	}
 
 	// 解包 CLI 专属文件：env_config.yaml / upload/
@@ -208,6 +239,24 @@ func runCLI(args []string) int {
 		cfg.Product.Protocol = "http"
 	}
 
+	// 定点调试：--data / --playbook 只跑指定实体，跳过整任务导入
+	if opts.dataFilter != "" || opts.playbookFilter != "" {
+		if err := upsertCliConfig(cfg, sysParam); err != nil {
+			fmt.Fprintf(os.Stderr, "[cli] %v\n", err)
+			return 1
+		}
+		if err := copyCliUploads(tmpDir); err != nil {
+			Logger.Warning("cli copy upload failed: %s", err)
+		}
+		if srv := startCliMockIfNeeded(cfg, opts, cliFilesUseMock(tmpDir, opts.dataFilter, opts.playbookFilter)); srv != nil {
+			defer shutdownCliMock(srv)
+		}
+		if opts.dataFilter != "" {
+			return runCliDataFiles(tmpDir, cfg.Product.Name, opts.dataFilter)
+		}
+		return runCliPlaybooks(tmpDir, cfg.Product.Name, opts.playbookFilter)
+	}
+
 	// 复用 Web 导入逻辑：写入 schedule / playbook / scene_data 与数据文件
 	importResult, err := ImportScheduleCheck(pkg, "cli")
 	if err != nil {
@@ -231,21 +280,8 @@ func runCLI(args []string) int {
 	}
 
 	// 本地 Mock 服务：--mock / mock.enable 显式开启，或检测到数据引用 /mock/ 时自动启动
-	mockPort := cfg.Mock.Port
-	if mockPort == 0 {
-		mockPort = SERVER_PORT
-	}
-	mockUsed := detectCliMockUsage()
-	if opts.mock || cfg.Mock.Enable || mockUsed {
-		if srv := startCliMock(mockPort); srv != nil {
-			defer shutdownCliMock(srv)
-		}
-		if cfg.Mock.BaseURL != "" {
-			mockURL := replaceCliMockURLs(cfg.Mock.BaseURL, mockPort)
-			fmt.Printf("[cli] "+T("cli.mock_started")+"\n", mockURL)
-		} else if mockUsed {
-			fmt.Printf("[cli] %s\n", T("cli.mock_no_base_url"))
-		}
+	if srv := startCliMockIfNeeded(cfg, opts, false); srv != nil {
+		defer shutdownCliMock(srv)
 	}
 
 	// 选择要执行的任务
@@ -313,6 +349,16 @@ func parseCliRunFlags(args []string) cliRunOptions {
 		case "--task":
 			if i+1 < len(args) {
 				opts.taskFilter = args[i+1]
+				i++
+			}
+		case "--playbook":
+			if i+1 < len(args) {
+				opts.playbookFilter = args[i+1]
+				i++
+			}
+		case "--data":
+			if i+1 < len(args) {
+				opts.dataFilter = args[i+1]
 				i++
 			}
 		case "--pkg":
@@ -1167,6 +1213,239 @@ func runCliTask(taskName, product string) (id string, scenePass, sceneTotal, dat
 	return db.Id, scenePass, sceneTotal, dataPass, dataTotal, err
 }
 
+// cliDirToArchive 把目录递归打包成临时 .tgz，供离线 CLI 复用压缩包导入链路。
+// 保留相对路径（upload/、i18n/ 子目录结构），跳过 . 开头隐藏文件（与 normalizeCliExtractDir 一致）。
+func cliDirToArchive(dir string) (tmpPkg string, err error) {
+	f, err := ioutil.TempFile("", "cli_pkg_*.tgz")
+	if err != nil {
+		return "", err
+	}
+	tmpPkg = f.Name()
+
+	cleanup := func() { _ = os.Remove(tmpPkg) }
+
+	gw := gzip.NewWriter(f)
+	tw := tar.NewWriter(gw)
+
+	walkErr := filepath.Walk(dir, func(path string, info os.FileInfo, e error) error {
+		if e != nil {
+			return e
+		}
+		if info.IsDir() {
+			return nil
+		}
+		if strings.HasPrefix(info.Name(), ".") {
+			return nil // 跳过隐藏文件（.DS_Store、._* 等）
+		}
+		rel, relErr := filepath.Rel(dir, path)
+		if relErr != nil {
+			return relErr
+		}
+		if err := tw.WriteHeader(&tar.Header{
+			Name:    filepath.ToSlash(rel),
+			Size:    info.Size(),
+			Mode:    int64(info.Mode()),
+			ModTime: info.ModTime(),
+		}); err != nil {
+			return err
+		}
+		fr, openErr := os.Open(path)
+		if openErr != nil {
+			return openErr
+		}
+		_, copyErr := io.Copy(tw, fr)
+		_ = fr.Close()
+		return copyErr
+	})
+
+	twErr := tw.Close()
+	gwErr := gw.Close()
+	fErr := f.Close()
+	if walkErr != nil {
+		cleanup()
+		return "", walkErr
+	}
+	if twErr != nil {
+		cleanup()
+		return "", twErr
+	}
+	if gwErr != nil {
+		cleanup()
+		return "", gwErr
+	}
+	if fErr != nil {
+		cleanup()
+		return "", fErr
+	}
+	return tmpPkg, nil
+}
+
+// cliFilesUseMock 扫描定点调试目标（--data 数据文件 / --playbook 关联数据）内容是否引用 /mock/。
+// debug 模式跳过 ImportScheduleCheck，scene_data 未落库，detectCliMockUsage 查不到，故需直接扫文件。
+func cliFilesUseMock(srcDir, dataFilter, playbookFilter string) bool {
+	names := splitCliFilter(dataFilter)
+	if playbookFilter != "" {
+		pbData, err := ioutil.ReadFile(filepath.Join(srcDir, "playbook_info.yaml"))
+		if err != nil {
+			return false
+		}
+		var pbMap map[string]KPlaybook
+		if err := yaml.Unmarshal(pbData, &pbMap); err != nil {
+			return false
+		}
+		for _, name := range splitCliFilter(playbookFilter) {
+			if pb, ok := pbMap[name]; ok {
+				names = append(names, pb.DataList...)
+			}
+		}
+	}
+	for _, n := range names {
+		n = strings.TrimSpace(n)
+		if n == "" {
+			continue
+		}
+		content, err := ioutil.ReadFile(filepath.Join(srcDir, n))
+		if err != nil {
+			continue
+		}
+		if strings.Contains(string(content), "/mock/") {
+			return true
+		}
+	}
+	return false
+}
+
+// startCliMockIfNeeded 按需启动本地 Mock 服务：--mock / mock.enable 显式开启，
+// 或检测到数据引用 /mock/ 时自动启动。debugMockUsed 为 debug 模式扫描目标文件得出的结果。
+// 返回需在结束时关闭的服务（未启动返回 nil）。
+func startCliMockIfNeeded(cfg CliConfig, opts cliRunOptions, debugMockUsed bool) *http.Server {
+	mockPort := cfg.Mock.Port
+	if mockPort == 0 {
+		mockPort = SERVER_PORT
+	}
+	mockUsed := detectCliMockUsage() || debugMockUsed
+	if !opts.mock && !cfg.Mock.Enable && !mockUsed {
+		return nil
+	}
+	srv := startCliMock(mockPort)
+	if cfg.Mock.BaseURL != "" {
+		mockURL := replaceCliMockURLs(cfg.Mock.BaseURL, mockPort)
+		fmt.Printf("[cli] "+T("cli.mock_started")+"\n", mockURL)
+	} else if mockUsed {
+		fmt.Printf("[cli] %s\n", T("cli.mock_no_base_url"))
+	}
+	return srv
+}
+
+// splitCliFilter 拆分逗号分隔的过滤器（--task/--playbook/--data），去空白、去空项。
+func splitCliFilter(filter string) []string {
+	var out []string
+	for _, s := range strings.Split(filter, ",") {
+		s = strings.TrimSpace(s)
+		if s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// runCliDataFiles 定点调试：直接运行指定数据文件（跳过整任务导入），打印 request/response/result。
+func runCliDataFiles(srcDir, product, filter string) int {
+	names := splitCliFilter(filter)
+	if len(names) == 0 {
+		fmt.Fprintf(os.Stderr, "[cli] %s\n", T("cli.no_task"))
+		return 1
+	}
+	hasFail := false
+	for _, name := range names {
+		content, err := ioutil.ReadFile(filepath.Join(srcDir, name))
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[cli] %s\n", fmt.Sprintf(T("cli.data_not_found"), name))
+			hasFail = true
+			continue
+		}
+		runResp, runErr := RunDataByFile(name, content, product, "cli")
+		if runErr != nil || runResp.TestResult != "pass" {
+			hasFail = true
+			fmt.Printf("[cli] "+T("cli.data_failed")+"\n", name, runResp.FailReason)
+			if runResp.Request != "" {
+				fmt.Printf("  request:  %s\n", runResp.Request)
+			}
+			if runResp.Response != "" {
+				fmt.Printf("  response: %s\n", runResp.Response)
+			}
+		} else {
+			fmt.Printf("[cli] "+T("cli.data_done")+"\n", name)
+		}
+	}
+	if hasFail {
+		fmt.Printf("[cli] %s\n", T("cli.has_fail"))
+		return 3
+	}
+	fmt.Printf("[cli] %s\n", T("cli.all_pass"))
+	return 0
+}
+
+// runCliPlaybooks 定点调试：从 playbook_info.yaml 按名取场景信息，组装数据文件后单跑该场景。
+func runCliPlaybooks(srcDir, product, filter string) int {
+	pbData, err := ioutil.ReadFile(filepath.Join(srcDir, "playbook_info.yaml"))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[cli] %s\n", T("cli.playbook_info_not_found"))
+		return 1
+	}
+	var pbMap map[string]KPlaybook
+	if err := yaml.Unmarshal(pbData, &pbMap); err != nil {
+		fmt.Fprintf(os.Stderr, "[cli] %s: %v\n", T("cli.playbook_parse_failed"), err)
+		return 1
+	}
+
+	hasFail := false
+	for _, name := range splitCliFilter(filter) {
+		pb, ok := pbMap[name]
+		if !ok {
+			fmt.Fprintf(os.Stderr, "[cli] %s\n", fmt.Sprintf(T("cli.playbook_not_found"), name))
+			hasFail = true
+			continue
+		}
+		files := make([]FileEntry, 0, len(pb.DataList))
+		for _, df := range pb.DataList {
+			df = strings.TrimSpace(df)
+			if df == "" {
+				continue
+			}
+			content, e := ioutil.ReadFile(filepath.Join(srcDir, df))
+			if e != nil {
+				fmt.Fprintf(os.Stderr, "[cli] %s\n", fmt.Sprintf(T("cli.data_not_found"), df))
+				hasFail = true
+				continue
+			}
+			files = append(files, FileEntry{Name: df, Content: content})
+		}
+		if len(files) == 0 {
+			fmt.Fprintf(os.Stderr, "[cli] %s\n", T("error.data_list_empty"))
+			hasFail = true
+			continue
+		}
+		sceneType := RunTypeToSceneType[pb.RunType]
+		if sceneType == 0 {
+			sceneType = 1
+		}
+		runResp, e := RunPlaybookByFiles(files, name, product, sceneType, 1, "cli")
+		if e != nil || runResp.TestResult != "pass" {
+			hasFail = true
+			fmt.Printf("[cli] "+T("cli.playbook_failed")+"\n", name, runResp.LastFile, runResp.FailReason)
+		} else {
+			fmt.Printf("[cli] "+T("cli.playbook_done")+"\n", name, runResp.LastFile)
+		}
+	}
+	if hasFail {
+		fmt.Printf("[cli] %s\n", T("cli.has_fail"))
+		return 3
+	}
+	fmt.Printf("[cli] %s\n", T("cli.all_pass"))
+	return 0
+}
+
 // waitDashboards 等待给定任务的异步报告状态离开 generating（超时即返回）。
 func waitDashboards(taskIds []string, timeout time.Duration) {
 	deadline := time.Now().Add(timeout)
@@ -1401,11 +1680,18 @@ func printCLIHelp() {
 
 run 选项:
   --task 任务A,任务B    只执行指定任务（默认执行全部）
-  --pkg task/xxx.tgz    显式指定任务包（默认取 task/ 下最新修改的包）
+  --playbook 场景A,场景B 定点调试：从 playbook_info.yaml 按名取场景信息（关联数据+执行类型），只跑该场景
+  --data 数据A,数据B    定点调试：直接运行指定数据文件（跳过整任务导入）
+  --pkg task/xxx.tgz    显式指定任务包或数据目录（默认取 task/ 下最新修改的包）
   --reconfig            从任务包重新复制原始 env_config.yaml 覆盖本地，重置环境信息
   --param Name=值       命令行注入占位符值，多个用逗号分隔、可重复，如 --param A=1,B=2
   --language en        本次运行语言，覆盖 config.json 默认语种
   --mock                后台启动本地 Mock 服务（默认检测到 /mock/ 引用时自动启动）
+
+说明:
+  --task / --playbook / --data 三者互斥，一次只能指定其一；
+  --pkg 也可直接传解包后的数据目录（含 task_info.yaml/playbook_info.yaml/env_config.yaml），
+  运行前会自动打包成临时 .tgz，目录本身不会被修改（仅 CLI 支持目录，Web 导入仍只接受压缩包）。
 
 report 选项:
   --language en        查看/补生成报告的语种，报告系统信息与内容同步翻译（默认取 config.json 的 language）

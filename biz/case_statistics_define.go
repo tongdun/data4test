@@ -16,6 +16,19 @@ type CaseStatistics struct {
 	DeletedAt     string `gorm:"column:deleted_at" json:"deleted_at"`
 }
 
+// CaseStatistics4Copy 复制统计定义用：只含业务字段，不含自增 id 与时间戳/软删除字段，
+// 避免 GORM 将空串写入 deleted_at 等 DATETIME 列报错（参考 SceneWithNoUpdateTime/Schedule4Copy 模式）
+type CaseStatistics4Copy struct {
+	Name          string `gorm:"column:name" json:"name"`
+	Definition    string `gorm:"column:definition" json:"definition"`
+	Plan          string `gorm:"column:plan" json:"plan"`
+	IntroVersions string `gorm:"column:intro_versions" json:"intro_versions"`
+	Product       string `gorm:"column:product" json:"product"`
+	Status        string `gorm:"column:status" json:"status"`
+	Creator       string `gorm:"column:creator" json:"creator"`
+	Remark        string `gorm:"column:remark" json:"remark"`
+}
+
 // CaseStatisticsReport 用例统计报告表行
 type CaseStatisticsReport struct {
 	Id            int    `gorm:"column:id" json:"id"`

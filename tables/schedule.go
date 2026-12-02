@@ -251,7 +251,7 @@ func GetScheduleTable(ctx *context.Context) table.Table {
 			return true, status, ""
 		}))
 
-	info.AddButton(template.HTML(biz.T("common.btn_copy")), icon.Android, action.Ajax("schedule_batch_copy",
+	info.AddButton(template.HTML(biz.T("common.btn_copy")), icon.Android, ajaxWithReload("schedule_batch_copy",
 		func(ctx *context.Context) (success bool, msg string, data interface{}) {
 			idStr := ctx.FormValue("ids")
 			var status string
@@ -269,14 +269,14 @@ func GetScheduleTable(ctx *context.Context) table.Table {
 				if err := biz.CopySchedule(id, userNameSub); err == nil {
 					status = biz.T("schedule.copy_success")
 				} else {
-					status = fmt.Sprintf("%s: %s: %s", biz.T("common.copy_fail"), id, err)
+					status = fmt.Sprintf(biz.T("common.copy_fail"), id, err)
 					return false, status, ""
 				}
 			}
 			return true, status, ""
 		}))
 
-	info.AddActionButton(template.HTML(biz.T("common.btn_copy")), action.Ajax("schedule_copy",
+	info.AddActionButton(template.HTML(biz.T("common.btn_copy")), ajaxWithReload("schedule_copy",
 		func(ctx *context.Context) (success bool, msg string, data interface{}) {
 			id := ctx.FormValue("id")
 			var status string
@@ -285,7 +285,7 @@ func GetScheduleTable(ctx *context.Context) table.Table {
 			if err := biz.CopySchedule(id, userNameSub); err == nil {
 				status = biz.T("schedule.copy_success")
 			} else {
-				status = fmt.Sprintf("%s: %s: %s", biz.T("common.copy_fail"), id, err)
+				status = fmt.Sprintf(biz.T("common.copy_fail"), id, err)
 			}
 			return true, status, ""
 		}))

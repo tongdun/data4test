@@ -49,6 +49,35 @@ func GetCaseStatisticsName(id int) string {
 	return ""
 }
 
+// CopyCaseStatistics 复制用例统计定义：复制名称/统计定义/计划/引入版/产品线/备注，
+// 状态重置为未统计，创建人改为当前用户，时间戳由数据库默认值填充
+func CopyCaseStatistics(id, userName string) (err error) {
+	var cs CaseStatistics
+	models.Orm.Table("case_statistics").Where("id = ?", id).Find(&cs)
+	if cs.Id == 0 {
+		err = fmt.Errorf(T("case_statistics.not_found"))
+		Logger.Error("%s", err)
+		return
+	}
+
+	newCS := CaseStatistics4Copy{
+		Name:          fmt.Sprintf(T("common.copy_suffix"), cs.Name),
+		Definition:    cs.Definition,
+		Plan:          cs.Plan,
+		IntroVersions: cs.IntroVersions,
+		Product:       cs.Product,
+		Status:        "none",
+		Creator:       userName,
+		Remark:        cs.Remark,
+	}
+
+	err = models.Orm.Table("case_statistics").Create(&newCS).Error
+	if err != nil {
+		Logger.Error("%s", err)
+	}
+	return
+}
+
 // ParseCaseStatisticsDefinition 解析统计定义 YAML
 // 支持格式（ext_info 为保留键，可选；其余顶层键 = 一级菜单名）：
 //
@@ -258,9 +287,6 @@ func buildCaseStatisticsReport(def CaseStatisticsDefinition, introVersions strin
 	var matchedRows []caseStatRow
 	var totalCases int
 
-	seen := make(map[string]bool)
-	var order []string
-
 	for _, r := range rows {
 		module := strings.TrimSpace(r.Module)
 		p, ok := modulePath[module]
@@ -269,10 +295,6 @@ func buildCaseStatisticsReport(def CaseStatisticsDefinition, introVersions strin
 		}
 		matchedRows = append(matchedRows, r)
 		key := p.Level1 + "\x00" + p.Level2 + "\x00" + module
-		if !seen[key] {
-			seen[key] = true
-			order = append(order, key)
-		}
 		item := moduleMap[key]
 		if item == nil {
 			item = &CaseStatModuleItem{Level1: p.Level1, Level2: p.Level2, Module: module}
@@ -363,6 +385,36 @@ func buildCaseStatisticsReport(def CaseStatisticsDefinition, introVersions strin
 			untestCases = append(untestCases, CaseStatCaseDetail{
 				CaseNumber: r.CaseNumber, CaseName: r.CaseName, Module: module, Remark: r.Remark,
 			})
+		}
+	}
+
+	// 按 YAML 配置顺序（一级 → 二级 → 模块，从上到下）生成模块统计输出顺序，
+	// 不再依赖 rows 在数据库中的返回顺序，保证报告展示与统计定义一致。
+	var order []string
+	seen := make(map[string]bool)
+	appendOrder := func(m string) {
+		m = strings.TrimSpace(m)
+		if m == "" {
+			return
+		}
+		p := modulePath[m] // 已按“树内先出现者优先”绑定路径，key 与 moduleMap 保持一致
+		key := p.Level1 + "\x00" + p.Level2 + "\x00" + m
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		if moduleMap[key] != nil { // 仅输出有匹配用例的模块
+			order = append(order, key)
+		}
+	}
+	for _, l1 := range def.Tree {
+		for _, m := range l1.Modules {
+			appendOrder(m)
+		}
+		for _, l2 := range l1.Children {
+			for _, m := range l2.Modules {
+				appendOrder(m)
+			}
 		}
 	}
 

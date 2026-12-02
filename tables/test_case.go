@@ -398,7 +398,7 @@ $(function () {
 					ids = append(ids, strconv.Itoa(r.ID))
 				}
 			}
-			return ids, true
+			return guardEmptyFilter(ids)
 		}
 		// 报告“按人员统计”下钻：按执行者 + 结果状态过滤（executed=已执行补集，untest=未执行补集）
 		if result := params.GetFieldValue("executor_result"); result != "" {
@@ -432,26 +432,40 @@ $(function () {
 			for _, id := range idInts {
 				ids = append(ids, strconv.Itoa(id))
 			}
-			return ids, true
+			return guardEmptyFilter(ids)
 		}
-		if params.GetFieldValue("untest_broad") != "1" {
-			return nil, false
+		// 报告“失败/未执行用例”下钻：真实字段条件（test_result/module）+ 引入版本/产品线口径。
+		// untest_broad=1（未执行补集）或携带统计口径时生效，返回完整 ID 列表覆盖默认字段过滤。
+		if params.GetFieldValue("untest_broad") == "1" ||
+			params.GetFieldValue("stat_intro_versions") != "" ||
+			params.GetFieldValue("stat_product") != "" {
+			q := models.Orm.Table("test_case").Where("deleted_at IS NULL")
+			if params.GetFieldValue("untest_broad") == "1" {
+				q = q.Where("test_result NOT IN (?)", []string{"pass", "part", "fail", "deprecated", "unmerged"})
+			} else if result := params.GetFieldValue("test_result"); result != "" {
+				q = q.Where("test_result = ?", result)
+			}
+			if module := params.GetFieldValue("module"); module != "" {
+				q = q.Where("module LIKE ?", "%"+module+"%")
+			}
+			if iv := params.GetFieldValue("stat_intro_versions"); iv != "" {
+				q = q.Where("intro_version IN (?)", splitFilterValues(iv))
+			}
+			if prod := params.GetFieldValue("stat_product"); prod != "" {
+				q = q.Where("product IN (?)", splitFilterValues(prod))
+			}
+			var idInts []int
+			if err := q.Pluck("id", &idInts).Error; err != nil {
+				biz.Logger.Error("用例统计失败/未执行下钻查询失败: %v", err)
+				return nil, false
+			}
+			ids := make([]string, 0, len(idInts))
+			for _, id := range idInts {
+				ids = append(ids, strconv.Itoa(id))
+			}
+			return guardEmptyFilter(ids)
 		}
-		q := models.Orm.Table("test_case").
-			Where("deleted_at IS NULL AND test_result NOT IN (?)", []string{"pass", "part", "fail", "deprecated", "unmerged"})
-		if module := params.GetFieldValue("module"); module != "" {
-			q = q.Where("module LIKE ?", "%"+module+"%")
-		}
-		var idInts []int
-		if err := q.Pluck("id", &idInts).Error; err != nil {
-			biz.Logger.Error("未执行补集过滤查询失败: %v", err)
-			return nil, false
-		}
-		ids := make([]string, 0, len(idInts))
-		for _, id := range idInts {
-			ids = append(ids, strconv.Itoa(id))
-		}
-		return ids, true
+		return nil, false
 	})
 
 	info.SetTable("test_case").SetTitle(biz.T("test_case.title")).SetDescription(biz.T("test_case.description"))
@@ -719,4 +733,13 @@ func splitFilterValues(s string) []string {
 		}
 	}
 	return out
+}
+
+// guardEmptyFilter 下钻匹配为空时返回哨兵主键，避免空主键列表被 GoAdmin 当作“未过滤”而退回全量列表。
+// id 为自增主键，-1 永不命中，等价于“空结果”。
+func guardEmptyFilter(ids []string) ([]string, bool) {
+	if len(ids) == 0 {
+		return []string{"-1"}, true
+	}
+	return ids, true
 }

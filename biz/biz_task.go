@@ -668,7 +668,7 @@ func exportSchedule(id, userName string, extraProducts []string, allowMissingEnv
 		}
 	}
 
-	assertMap, sysParameterMap, appMap, fileNameImportMap, err := GetDataSQL(userName, filePath, dataMap)
+	assertMap, sysParameterMap, appMap, fileNameImportMap, err := GetDataSQL(userName, filePath, dataMap, productMap)
 	if err != nil {
 		return
 	}
@@ -933,7 +933,7 @@ func GetPlaybookSQL(userName, productName, filePath string, playbookMap map[stri
 //	MockTemplateFile  mock 模板文件列表（GetDataSQL 亦按 /mock/file/ 条件收集其文件名）
 var builtinSysParams = []string{"fileName", "scriptRunEngine", "Sex", "Bool", "YorN", "MockTemplateFile"}
 
-func GetDataSQL(userName, filePath string, dataMap map[string]bool) (assertMap, sysParameterMap, appMap, fileNameImportMap map[string]bool, err error) {
+func GetDataSQL(userName, filePath string, dataMap, productMap map[string]bool) (assertMap, sysParameterMap, appMap, fileNameImportMap map[string]bool, err error) {
 	dataSQLDesc := T("sql.data_info")
 	var dataNameList []string
 	var dataValueStr string
@@ -975,6 +975,35 @@ func GetDataSQL(userName, filePath string, dataMap map[string]bool) (assertMap, 
 	// 引擎按固定名读取的保留系统参数，无条件并入导出（不在数据文件中以 {name} 形式出现，扫描不到）。
 	for _, name := range builtinSysParams {
 		sysParameterMap[name] = true
+	}
+
+	// 私有参数（product.private_parameter 的 key）与系统参数（sys_parameter 表）在运行时
+	// 优先级都高于断言模板，导出时据此把 assert 段里的 {xxx} 正确归类，避免误判为断言模板。
+	privateParamSet := make(map[string]bool)
+	{
+		var productNames []string
+		for name := range productMap {
+			if len(name) > 0 {
+				productNames = append(productNames, name)
+			}
+		}
+		if len(productNames) > 0 {
+			var productList []DbProduct
+			models.Orm.Table("product").Where("product in (?)", productNames).Find(&productList)
+			for _, p := range productList {
+				for k := range p.GetPrivateParameter() {
+					privateParamSet[k] = true
+				}
+			}
+		}
+	}
+	sysParamSet := make(map[string]bool)
+	{
+		var sysNames []string
+		models.Orm.Table("sys_parameter").Pluck("name", &sysNames)
+		for _, n := range sysNames {
+			sysParamSet[n] = true
+		}
 	}
 
 	var isGetMockFile bool
@@ -1054,10 +1083,15 @@ func GetDataSQL(userName, filePath string, dataMap map[string]bool) (assertMap, 
 		indexStr, _, _, _ := GetStrByIndex(item.Content, "assert:", "output: {}")
 		if len(indexStr) > 0 {
 			assertVars, _ := GetInStrDef(indexStr)
-			for item, _ := range assertVars {
-				if _, ok := assertMap[item]; !ok {
-					assertMap[item] = true
+			for name := range assertVars {
+				if privateParamSet[name] {
+					continue // 私有参数：已随 product 行（private_parameter）一并导出
 				}
+				if sysParamSet[name] {
+					sysParameterMap[name] = true // 系统参数：归入系统参数导出
+					continue
+				}
+				assertMap[name] = true
 			}
 		}
 
