@@ -12,9 +12,11 @@ import (
 	"github.com/gin-contrib/cors"
 
 	"github.com/GoAdminGroup/go-admin/modules/config"
+	adminModels "github.com/GoAdminGroup/go-admin/plugins/admin/models"
 	"github.com/GoAdminGroup/go-admin/plugins/admin/modules/form"
 	"github.com/GoAdminGroup/go-admin/template"
 	"github.com/GoAdminGroup/go-admin/template/chartjs"
+	"net/url"
 
 	"data4test/login"
 	"flag"
@@ -141,6 +143,20 @@ func main() {
 	startServer()
 }
 
+// requireOrchestrationImport 校验登录与任务编排导入页权限
+func requireOrchestrationImport(c *gin.Context) (adminModels.UserModel, bool) {
+	user, ok := engine.User(c)
+	if !ok || user.Id == 0 {
+		c.JSON(http.StatusUnauthorized, gin.H{"code": 401, "msg": biz.T("error.unauthorized")})
+		return user, false
+	}
+	if !auth.CheckPermissions(user, config.Url("/task_orchestration_import"), http.MethodGet, url.Values{}) {
+		c.JSON(http.StatusForbidden, gin.H{"code": 403, "msg": biz.T("error.permission_denied")})
+		return user, false
+	}
+	return user, true
+}
+
 func startServer() {
 	gin.SetMode(gin.ReleaseMode)
 	gin.DefaultWriter = ioutil.Discard
@@ -198,6 +214,18 @@ func startServer() {
 
 	eng.HTML("GET", "/admin/likePostman", likePostmanPanel)
 	eng.HTML("GET", "/admin/schedule_import", embeddedHTMLPanel("html/schedule_import.html"))
+	// 任务编排导入页需要登录与权限校验，内容与其它静态页一样从内嵌 FS 读取
+	r.GET("/admin/task_orchestration_import", func(c *gin.Context) {
+		if _, ok := requireOrchestrationImport(c); !ok {
+			return
+		}
+		b, err := embeddedAssets.ReadFile("html/task_orchestration_import.html")
+		if err != nil {
+			c.Status(http.StatusInternalServerError)
+			return
+		}
+		c.Data(http.StatusOK, "text/html; charset=utf-8", b)
+	})
 	eng.HTML("GET", "/admin/case_import", embeddedHTMLPanel("html/case_import.html"))
 
 	eng.Data("GET", "/admin/librarian", func(ctx *context.Context) {
@@ -263,6 +291,10 @@ func startServer() {
 
 	r.GET("/admin/report_dashboard", ada.Content(func(ctx *gin.Context) (panel types.Panel, e error) {
 		return pages.GetDashboardByReportId(ctx)
+	}))
+
+	r.GET("/admin/orchestration_dashboard", ada.Content(func(ctx *gin.Context) (panel types.Panel, e error) {
+		return pages.GetOrchestrationReportContent(ctx)
 	}))
 
 	r.GET("/admin/case_statistics_report", ada.Content(func(ctx *gin.Context) (panel types.Panel, e error) {
@@ -1224,6 +1256,7 @@ func startServer() {
 		screenshotMode := c.PostForm("screenshot_mode")
 		imageNameMode := c.PostForm("image_name_mode")
 		excelType := c.PostForm("excel_type")
+		dirLevel := c.PostForm("dir_level")
 
 		var status string
 		if idStr == "," {
@@ -1240,7 +1273,7 @@ func startServer() {
 			excelType = "wps"
 		}
 
-		fileName, err := biz.ExportCaseStatistics2Excel(idStr, templateName, lang, screenshotMode, imageNameMode, excelType, c.Request.Host)
+		fileName, err := biz.ExportCaseStatistics2Excel(idStr, templateName, lang, screenshotMode, imageNameMode, excelType, dirLevel, c.Request.Host)
 		if err != nil {
 			status = fmt.Sprintf(biz.T("error.export_fail"), err)
 			c.JSON(http.StatusBadRequest, map[string]interface{}{"code": 400, "msg": status, "data": map[string]string{}})
@@ -2204,6 +2237,172 @@ func startServer() {
 			})
 		}
 	})
+	// 任务编排导入-阶段1：上传检查
+	r.POST("/task_orchestration_import_check", func(c *gin.Context) {
+		user, ok := requireOrchestrationImport(c)
+		if !ok {
+			return
+		}
+		uploadFile, errTmp := c.FormFile("upload_file")
+		if errTmp != nil {
+			c.JSON(http.StatusBadRequest, map[string]interface{}{
+				"code": 400,
+				"msg":  biz.T("task_orchestration.import_no_file"),
+			})
+			return
+		}
+		source, err := uploadFile.Open()
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"code": 400, "msg": fmt.Sprintf(biz.T("task_orchestration.import_parse_error"), err)})
+			return
+		}
+		defer source.Close()
+		result, err := biz.CheckTaskOrchestrationUpload(source, user.Name)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, map[string]interface{}{
+				"code": 400,
+				"msg":  fmt.Sprintf(biz.T("task_orchestration.import_parse_error"), err),
+			})
+			return
+		}
+
+		hasConflict := len(result["orchestration_conflicts"].(map[string]string)) > 0
+		if schedule, ok := result["schedule"].(map[string]interface{}); ok {
+			if count, ok := schedule["conflicts"].(int); ok && count > 0 {
+				hasConflict = true
+			}
+		}
+		// 全部编排都缺失任务/场景/数据文件时阻断确认；部分缺失仅提示并在确认时跳过
+		blocked := false
+		if b, ok := result["blocked"].(bool); ok && b {
+			blocked = true
+			hasConflict = true
+		}
+		if hasConflict {
+			msg := biz.T("task_orchestration.import_conflict_title")
+			if blocked {
+				msg = biz.T("task_orchestration.import_blocked_missing")
+			} else if missing, ok := result["missing_count"].(int); ok && missing > 0 {
+				// 同名冲突与部分缺失可同时存在，一并提示；确认导入时会跳过缺失的编排
+				msg = fmt.Sprintf("%s %s", msg, fmt.Sprintf(biz.T("task_orchestration.import_partial_missing"), missing))
+			}
+			c.JSON(http.StatusBadRequest, map[string]interface{}{
+				"code": 400,
+				"msg":  msg,
+				"data": result,
+			})
+			return
+		}
+		msg := biz.T("task_orchestration.import_check_ok")
+		if missing, ok := result["missing_count"].(int); ok && missing > 0 {
+			msg = fmt.Sprintf(biz.T("task_orchestration.import_partial_missing"), missing)
+		}
+		c.JSON(http.StatusOK, map[string]interface{}{
+			"code": 200,
+			"msg":  msg,
+			"data": result,
+		})
+	})
+
+	// 任务编排导入-阶段2：确认导入
+	r.POST("/task_orchestration_import_confirm", func(c *gin.Context) {
+		importId := c.PostForm("import_id")
+		mode := c.PostForm("import_mode")
+		user, ok := requireOrchestrationImport(c)
+		if !ok {
+			return
+		}
+
+		if len(importId) == 0 {
+			c.JSON(http.StatusBadRequest, map[string]interface{}{
+				"code": 400,
+				"msg":  biz.T("schedule.import_id_required"),
+				"data": map[string]string{},
+			})
+			return
+		}
+
+		go func() {
+			defer func() {
+				if e := recover(); e != nil {
+					biz.Logger.Error("orchestration import confirm panic: %v", e)
+				}
+			}()
+			if err := biz.ImportTaskOrchestrationConfirm(importId, mode, user.Name); err != nil {
+				biz.Logger.Error("orchestration import confirm failed: %s", err)
+			}
+		}()
+
+		msg := biz.T("task_orchestration.import_processing")
+		if mode == "cancel" {
+			msg = biz.T("task_orchestration.import_cancelled")
+		}
+		c.JSON(http.StatusOK, map[string]interface{}{
+			"code": 200,
+			"msg":  msg,
+			"data": map[string]string{},
+		})
+	})
+
+	// 任务编排导入-页面文案（静态页按当前语种渲染）
+	r.GET("/task_orchestration_import_labels", func(c *gin.Context) {
+		if _, ok := requireOrchestrationImport(c); !ok {
+			return
+		}
+		keys := []string{
+			"task_orchestration.import_title",
+			"task_orchestration.import_desc",
+			"task_orchestration.import_check_btn",
+			"task_orchestration.import_confirm_btn",
+			"task_orchestration.import_mode",
+			"task_orchestration.import_mode_skip",
+			"task_orchestration.import_mode_overwrite",
+			"task_orchestration.import_mode_cancel",
+			"task_orchestration.import_no_file",
+			"task_orchestration.import_check_ok",
+			"task_orchestration.import_conflict_title",
+			"task_orchestration.import_processing",
+			"task_orchestration.import_cancelled",
+			"task_orchestration.import_completed",
+			"task_orchestration.import_failed",
+			"task_orchestration.check_result_title",
+			"task_orchestration.check_task_mapping",
+			"task_orchestration.import_blocked_missing",
+		}
+		labels := make(map[string]string, len(keys))
+		for _, k := range keys {
+			labels[k] = biz.T(k)
+		}
+		c.JSON(http.StatusOK, map[string]interface{}{
+			"code": 200,
+			"msg":  "",
+			"data": labels,
+		})
+	})
+
+	// 任务编排导入-状态查询
+	r.GET("/task_orchestration_import_status", func(c *gin.Context) {
+		if _, ok := requireOrchestrationImport(c); !ok {
+			return
+		}
+		importId := c.Query("import_id")
+		status, message, err := biz.GetTaskOrchestrationImportStatus(importId)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, map[string]interface{}{
+				"code": 400,
+				"msg":  err.Error(),
+			})
+			return
+		}
+		c.JSON(http.StatusOK, map[string]interface{}{
+			"code": 200,
+			"msg":  "",
+			"data": map[string]string{"status": status, "message": message},
+		})
+	})
+	// 定时任务列表：加入编排按钮的接口与权限校验
+	tables.RegisterScheduleOrchestrationJoinRoutes(r)
+
 	// 测试用例导入Excel-获取可选模板列表
 	r.GET("/case_import_templates", func(c *gin.Context) {
 		templates := biz.GetTestCaseExportTemplates()
