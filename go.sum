@@ -17,6 +17,8 @@ github.com/GoAdminGroup/themes v0.0.43 h1:XQ4940TEiHS/s5qHqhrKGrsZtQdAt+IPrPNnbO
 github.com/GoAdminGroup/themes v0.0.43/go.mod h1:ABCOeBeibfg9DxAsGVa1NzYK9/nIbHT/BuFrCRIKo8A=
 github.com/JosingCai/filemanager v0.0.9 h1:jDgHYMCpghH1jedRQYZfVcpkbXlgrGtfC1b/vgpejJE=
 github.com/JosingCai/filemanager v0.0.9/go.mod h1:XnJ9qdHuJc718dC7fOp1wi+eeKo6gDWt1ipID0cTijU=
+github.com/JosingCai/filemanager v0.0.10 h1:PS0olN3Gaj7M6xXu+GTawXb0NEWS0JPBdTZaOgx9phU=
+github.com/JosingCai/filemanager v0.0.10/go.mod h1:XnJ9qdHuJc718dC7fOp1wi+eeKo6gDWt1ipID0cTijU=
 github.com/Knetic/govaluate v3.0.0+incompatible h1:7o6+MAPhYTCF0+fdvoz1xDedhRb4f6s9Tn1Tt7/WTEg=
 github.com/Knetic/govaluate v3.0.0+incompatible/go.mod h1:r7JcOSlj0wfOMncg0iLm8Leh48TZaKVeNIfJntJ2wa0=
 github.com/NebulousLabs/fastrand v0.0.0-20181203155948-6fb6489aac4e h1:n+DcnTNkQnHlwpsrHoQtkrJIO7CBx029fw6oR4vIob4=

@@ -1224,6 +1224,7 @@ func startServer() {
 		screenshotMode := c.PostForm("screenshot_mode")
 		imageNameMode := c.PostForm("image_name_mode")
 		excelType := c.PostForm("excel_type")
+		dirLevel := c.PostForm("dir_level")
 
 		var status string
 		if idStr == "," {
@@ -1239,8 +1240,11 @@ func startServer() {
 		if excelType == "" {
 			excelType = "wps"
 		}
+		if dirLevel == "" {
+			dirLevel = "flat"
+		}
 
-		fileName, err := biz.ExportCaseStatistics2Excel(idStr, templateName, lang, screenshotMode, imageNameMode, excelType, c.Request.Host)
+		fileName, err := biz.ExportCaseStatistics2Excel(idStr, templateName, lang, screenshotMode, imageNameMode, excelType, dirLevel, c.Request.Host)
 		if err != nil {
 			status = fmt.Sprintf(biz.T("error.export_fail"), err)
 			c.JSON(http.StatusBadRequest, map[string]interface{}{"code": 400, "msg": status, "data": map[string]string{}})
