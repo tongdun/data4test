@@ -398,7 +398,7 @@ $(function () {
 					ids = append(ids, strconv.Itoa(r.ID))
 				}
 			}
-			return ids, true
+			return guardEmptyFilter(ids)
 		}
 		// 报告“按人员统计”下钻：按执行者 + 结果状态过滤（executed=已执行补集，untest=未执行补集）
 		if result := params.GetFieldValue("executor_result"); result != "" {
@@ -432,7 +432,7 @@ $(function () {
 			for _, id := range idInts {
 				ids = append(ids, strconv.Itoa(id))
 			}
-			return ids, true
+			return guardEmptyFilter(ids)
 		}
 		// 报告“失败/未执行用例”下钻：真实字段条件（test_result/module）+ 引入版本/产品线口径。
 		// untest_broad=1（未执行补集）或携带统计口径时生效，返回完整 ID 列表覆盖默认字段过滤。
@@ -463,7 +463,7 @@ $(function () {
 			for _, id := range idInts {
 				ids = append(ids, strconv.Itoa(id))
 			}
-			return ids, true
+			return guardEmptyFilter(ids)
 		}
 		return nil, false
 	})
@@ -733,4 +733,13 @@ func splitFilterValues(s string) []string {
 		}
 	}
 	return out
+}
+
+// guardEmptyFilter 下钻匹配为空时返回哨兵主键，避免空主键列表被 GoAdmin 当作“未过滤”而退回全量列表。
+// id 为自增主键，-1 永不命中，等价于“空结果”。
+func guardEmptyFilter(ids []string) ([]string, bool) {
+	if len(ids) == 0 {
+		return []string{"-1"}, true
+	}
+	return ids, true
 }
