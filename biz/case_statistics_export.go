@@ -13,7 +13,7 @@ import (
 
 // ExportCaseStatistics2Excel 将选中统计定义覆盖的全量用例按模块导出：一个模块一个 xlsx，最终打包为单个 zip。
 // 列结构复用现有导出模板（buildTestCaseXlsx）；数据过滤应用各定义自身的 intro_versions / product。
-func ExportCaseStatistics2Excel(idStr, templateName, lang, screenshotMode, imageNameMode, excelType, host string) (fileName string, err error) {
+func ExportCaseStatistics2Excel(idStr, templateName, lang, screenshotMode, imageNameMode, excelType, dirLevel, host string) (fileName string, err error) {
 	ids := parseIds(idStr)
 	if len(ids) == 0 {
 		return "", E("common.btn_select_first")
@@ -30,9 +30,11 @@ func ExportCaseStatistics2Excel(idStr, templateName, lang, screenshotMode, image
 		return "", E("case_statistics.not_found")
 	}
 
-	// module → rows：跨定义去重合并（按 case_number 去重），order 记录模块首次出现顺序
+	// module → rows：跨定义去重合并（按 case_number 去重），order 记录模块首次出现顺序（树序）
+	// modulePath 记录模块归属的一级/二级菜单（跨定义取先出现者优先），供目录层级导出使用
 	moduleRows := make(map[string][]TestCaseExportRow)
 	moduleSeen := make(map[string]map[string]bool)
+	modulePath := make(map[string]caseStatModulePath)
 	var order []string
 
 	for _, cs := range css {
@@ -43,7 +45,18 @@ func ExportCaseStatistics2Excel(idStr, templateName, lang, screenshotMode, image
 		}
 		versions := splitTrim(cs.IntroVersions)
 		products := splitTrim(cs.Product)
-		for _, m := range collectLeafModules(def) {
+
+		// 按树序遍历叶子模块：登记归属路径（首次出现优先）+ 查询用例（同模块跨定义仍按各定义过滤并合并去重）
+		handleModule := func(m, l1, l2 string) {
+			m = strings.TrimSpace(m)
+			if m == "" {
+				return
+			}
+			if _, ok := moduleSeen[m]; !ok {
+				moduleSeen[m] = make(map[string]bool)
+				modulePath[m] = caseStatModulePath{Level1: strings.TrimSpace(l1), Level2: strings.TrimSpace(l2)}
+				order = append(order, m)
+			}
 			q := models.Orm.Table("test_case").Where("deleted_at IS NULL AND module = ?", m)
 			if len(versions) > 0 {
 				q = q.Where("intro_version IN (?)", versions)
@@ -54,14 +67,7 @@ func ExportCaseStatistics2Excel(idStr, templateName, lang, screenshotMode, image
 			var rows []TestCaseExportRow
 			if qerr := q.Order("id asc").Find(&rows).Error; qerr != nil {
 				Logger.Error("导出模块 %s 用例失败: %v", m, qerr)
-				continue
-			}
-			if len(rows) == 0 {
-				continue
-			}
-			if _, ok := moduleSeen[m]; !ok {
-				moduleSeen[m] = make(map[string]bool)
-				order = append(order, m)
+				return
 			}
 			for _, r := range rows {
 				key := strings.TrimSpace(r.CaseNumber)
@@ -75,6 +81,17 @@ func ExportCaseStatistics2Excel(idStr, templateName, lang, screenshotMode, image
 				}
 				moduleSeen[m][key] = true
 				moduleRows[m] = append(moduleRows[m], r)
+			}
+		}
+
+		for _, l1 := range def.Tree {
+			for _, m := range l1.Modules {
+				handleModule(m, l1.Name, "")
+			}
+			for _, l2 := range l1.Children {
+				for _, m := range l2.Modules {
+					handleModule(m, l1.Name, l2.Name)
+				}
 			}
 		}
 	}
@@ -98,10 +115,12 @@ func ExportCaseStatistics2Excel(idStr, templateName, lang, screenshotMode, image
 				displayName = v
 			}
 		}
-		entryName := sanitizeDirName(displayName) + ".xlsx"
+		// 目录前缀按「目录层级」档位与模块归属的一级/二级菜单计算（xlsx 与图片共用）
+		dirPrefix := computeCaseStatDirPrefix(modulePath[m], dirLevel, lang)
+		entryName := dirPrefix + sanitizeDirName(displayName) + ".xlsx"
 		// 不同模块清洗后重名时追加序号，避免 zip 内条目覆盖
 		if _, exists := entries[entryName]; exists {
-			entryName = fmt.Sprintf("%s_%d.xlsx", sanitizeDirName(displayName), i+1)
+			entryName = fmt.Sprintf("%s%s_%d.xlsx", dirPrefix, sanitizeDirName(displayName), i+1)
 		}
 
 		tempBase := fmt.Sprintf("case_stat_export_%s_%d", curTime, i+1)
@@ -119,8 +138,10 @@ func ExportCaseStatistics2Excel(idStr, templateName, lang, screenshotMode, image
 		entries[entryName] = xlsxPath
 		tempXlsx = append(tempXlsx, xlsxPath)
 
-		// path 模式：把该模块重命名后的截图一并打入 zip（非 path 模式 images 为空）
+		// path 模式：把该模块重命名后的截图一并打入 zip（非 path 模式 images 为空）；
+		// 图片条目名已含模块子目录，再拼目录前缀使其跟随层级
 		for _, img := range images {
+			img.entryName = dirPrefix + img.entryName
 			if _, statErr := os.Stat(img.absPath); statErr == nil {
 				entries[img.entryName] = img.absPath
 			}
@@ -135,6 +156,42 @@ func ExportCaseStatistics2Excel(idStr, templateName, lang, screenshotMode, image
 		_ = os.Remove(p)
 	}
 	return fileName, nil
+}
+
+// caseStatModulePath 模块在统计定义树中的归属路径（一级/二级菜单名）
+type caseStatModulePath struct {
+	Level1 string
+	Level2 string
+}
+
+// computeCaseStatDirPrefix 根据「目录层级」档位与模块归属路径计算 zip 内目录前缀（含结尾 /）。
+// flat=平铺无前缀；level1=一级/；level2=二级/；level12=一级/二级/（缺级则只保留存在的层级）。
+func computeCaseStatDirPrefix(p caseStatModulePath, dirLevel, lang string) string {
+	l1 := GetCaseCountLocalized(p.Level1, lang)
+	l2 := GetCaseCountLocalized(p.Level2, lang)
+	switch dirLevel {
+	case "level1":
+		if l1 == "" {
+			return ""
+		}
+		return sanitizeDirName(l1) + "/"
+	case "level2":
+		if l2 == "" {
+			return ""
+		}
+		return sanitizeDirName(l2) + "/"
+	case "level12":
+		prefix := ""
+		if l1 != "" {
+			prefix += sanitizeDirName(l1) + "/"
+		}
+		if l2 != "" {
+			prefix += sanitizeDirName(l2) + "/"
+		}
+		return prefix
+	default: // flat
+		return ""
+	}
 }
 
 // zipMultipleFiles 将多文件按指定条目名打包为 zip，存到 CaseFilePath/<fileName>。
