@@ -116,16 +116,24 @@ func GetCaseStatisticsTable(ctx *context.Context) table.Table {
 		Id:     "/case_statistics_export_excel",
 		Title:  biz.T("case_statistics.title_export_excel"),
 		Width:  "900px",
-		Height: "550px",
+		Height: "auto",
 	}, func(ctx *context.Context, panel *types.FormPanel) *types.FormPanel {
 		ids := ctx.FormValue("ids")
 		templates := biz.GetTestCaseExportTemplates()
 		languages := biz.GetSupportLanguages()
 		panel.AddField(biz.T("common.selected_ids"), "ids", db.Varchar, form.Text).
 			FieldDefault(ids).FieldDisplayButCanNotEditWhenCreate().
-			FieldHelpMsg(template.HTML(biz.T("common.help_select_or_filter")))
+			FieldHelpMsg(template.HTML(biz.T("case_statistics.help_selected_ids")))
 		panel.AddField(biz.T("test_case.export_template"), "template", db.Varchar, form.SelectSingle).
 			FieldOptions(templates).FieldDefault(templates[0].Value)
+		panel.AddField(biz.T("case_statistics.dir_level"), "dir_level", db.Varchar, form.SelectSingle).
+			FieldOptions(types.FieldOptions{
+				{Value: "flat", Text: biz.T("case_statistics.dir_level_flat")},
+				{Value: "level1", Text: biz.T("case_statistics.dir_level_level1")},
+				{Value: "level2", Text: biz.T("case_statistics.dir_level_level2")},
+				{Value: "level12", Text: biz.T("case_statistics.dir_level_level12")},
+			}).FieldDefault("flat").
+			FieldHelpMsg(template.HTML(biz.T("case_statistics.help_dir_level")))
 		panel.AddField(biz.T("test_case.export_lang"), "lang", db.Varchar, form.SelectSingle).
 			FieldOptions(languages).FieldDefault(biz.GetLocale())
 		panel.AddField(biz.T("test_case.screenshot_mode"), "screenshot_mode", db.Varchar, form.SelectSingle).
