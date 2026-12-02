@@ -2149,7 +2149,15 @@ func RunDataByFile(fileName string, content []byte, product, userName string) (r
 
 	//Logger.Debug("CLI dataRun: name=%s, product=%s, app=%s, method=%s, path=%s", df.Name, product, df.Api.App, df.Api.Method, df.Api.Path)
 
-	tempFilePath := fmt.Sprintf("%s/%s", os.TempDir(), fileName)
+	// 写入请求级唯一临时目录，执行完成后由 defer 统一清理，避免残留 /tmp
+	tempDir, err := ioutil.TempDir("", "cli_data_")
+	if err != nil {
+		Logger.Error("create temp dir error: %v", err)
+		return
+	}
+	defer os.RemoveAll(tempDir)
+
+	tempFilePath := fmt.Sprintf("%s/%s", tempDir, path.Base(fileName))
 
 	err = ioutil.WriteFile(tempFilePath, content, 0644)
 	if err != nil {
