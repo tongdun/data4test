@@ -123,6 +123,120 @@ func excelSerialToTime(serial float64) time.Time {
 	return t.Add(time.Duration(frac * 24 * float64(time.Hour)))
 }
 
+// cellDisplayValue 返回单元格的展示值：Excel 自定义日期格式的单元格原始值是日期序列号
+// （excelize 的 GetRows 只格式化内置数字格式，自定义格式会原样返回序列号），这里根据
+// 单元格数字格式把序列号还原为 Excel 中展示的日期字符串；其余值原样返回。
+func cellDisplayValue(xlsx *excelize.File, sheet, axis, raw string) string {
+	v := strings.TrimSpace(raw)
+	if v == "" {
+		return v
+	}
+	if _, err := strconv.ParseFloat(v, 64); err != nil {
+		return v // 非数字不可能是日期序列号
+	}
+	layout := excelDateFormatLayout(cellNumFormatCode(xlsx, sheet, axis))
+	if layout == "" {
+		return v
+	}
+	serial, err := strconv.ParseFloat(v, 64)
+	if err != nil || serial < 1 {
+		return v
+	}
+	return excelSerialToTime(serial).Format(layout)
+}
+
+// cellNumFormatCode 返回单元格的自定义数字格式码（numFmtId ≥ 164 且定义于 styles.xml），
+// 无自定义格式或读取失败返回空串；内置数字格式已由 excelize 格式化，无需处理。
+func cellNumFormatCode(xlsx *excelize.File, sheet, axis string) string {
+	s := xlsx.GetCellStyle(sheet, axis)
+	if s <= 0 || xlsx.Styles == nil || xlsx.Styles.CellXfs == nil {
+		return ""
+	}
+	xfs := xlsx.Styles.CellXfs.Xf
+	if s >= len(xfs) || xfs[s].NumFmtID < 164 {
+		return ""
+	}
+	if xlsx.Styles.NumFmts == nil {
+		return ""
+	}
+	for _, nf := range xlsx.Styles.NumFmts.NumFmt {
+		if nf.NumFmtID == xfs[s].NumFmtID {
+			return nf.FormatCode
+		}
+	}
+	return ""
+}
+
+// unescapeExcelFormat 还原 Excel 数字格式码中的转义：\x → x，以及引号字面量 "..." → ...
+func unescapeExcelFormat(code string) string {
+	var b strings.Builder
+	inQuote := false
+	for i := 0; i < len(code); i++ {
+		ch := code[i]
+		if inQuote {
+			if ch == '"' {
+				inQuote = false
+			} else {
+				b.WriteByte(ch)
+			}
+			continue
+		}
+		switch ch {
+		case '"':
+			inQuote = true
+		case '\\':
+			if i+1 < len(code) {
+				i++
+				b.WriteByte(code[i])
+			}
+		default:
+			b.WriteByte(ch)
+		}
+	}
+	return b.String()
+}
+
+// excelDateFormatLayout 将 Excel 日期格式码转换为 Go 时间布局；非日期格式返回空串。
+// 替换顺序移植自 excelize 的 parseTime：用 mm:/:mm 区分分钟与月份，先长后短避免误替换。
+func excelDateFormatLayout(code string) string {
+	code = unescapeExcelFormat(code)
+	if !strings.ContainsAny(code, "ymdhs") {
+		return ""
+	}
+	// 12 小时制（含 am/pm 或 a/p）用 03，否则 24 小时制用 15
+	if strings.Contains(code, "am/pm") || strings.Contains(code, "AM/PM") ||
+		strings.Contains(code, "a/p") || strings.Contains(code, "A/P") {
+		code = strings.Replace(code, "hh", "03", 1)
+		code = strings.Replace(code, "h", "3", 1)
+	} else {
+		code = strings.Replace(code, "hh", "15", 1)
+		code = strings.Replace(code, "h", "15", 1)
+	}
+	repls := []struct{ xl, goFmt string }{
+		{"yyyy", "2006"},
+		{"yy", "06"},
+		{"mmmm", "%%%%"},
+		{"dddd", "&&&&"},
+		{"dd", "02"},
+		{"d", "2"},
+		{"mmm", "Jan"},
+		{"mmss", "0405"},
+		{"ss", "05"},
+		{"mm:", "04:"},
+		{":mm", ":04"},
+		{"mm", "01"},
+		{"AM/PM", "PM"},
+		{"am/pm", "pm"},
+		{"m/", "1/"},
+		{"%%%%", "January"},
+		{"&&&&", "Monday"},
+	}
+	for _, r := range repls {
+		code = strings.Replace(code, r.xl, r.goFmt, 1)
+	}
+	return code
+}
+
 // setImportField 将字段值写入用例（field 为 DB 列名）
 func setImportField(item *TestCaseImportItem, field, value string) {
 	switch field {
@@ -380,10 +494,12 @@ func TestCaseImportCheck(excelPath, imagePkgPath, templateName, defaultsJSON, us
 		}
 
 		// 扩展信息子字段（ext_info.xxx）按列收集，供合并为 YAML
+		// 日期单元格用 cellDisplayValue 还原 Excel 展示的日期字符串，避免读成序列号
 		extInfoSub := map[string]string{}
 		for field, col := range fieldCol {
 			if strings.HasPrefix(field, "ext_info.") && col < len(row) {
-				if v := strings.TrimSpace(row[col]); v != "" {
+				cell := columnName(col) + strconv.Itoa(r+1)
+				if v := strings.TrimSpace(cellDisplayValue(xlsx, sheet, cell, row[col])); v != "" {
 					extInfoSub[strings.TrimPrefix(field, "ext_info.")] = v
 				}
 			}
