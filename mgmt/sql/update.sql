@@ -530,3 +530,39 @@ INSERT IGNORE INTO `goadmin_role_permissions` (`role_id`,`permission_id`,`create
 
 INSERT IGNORE INTO `goadmin_role_menu` (`role_id`,`menu_id`,`created_at`,`updated_at`) VALUES
 (1,2765,NOW(),NOW());
+
+
+-- 2026年12月2日
+-- 用例模板：测试用例导入/导出模板独立维护（从系统参数拆出）
+CREATE TABLE IF NOT EXISTS `test_case_template` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT COMMENT '自增主键',
+  `name` varchar(255) NOT NULL COMMENT '模板名',
+  `columns` text COMMENT '列定义 YAML：每行「Excel列名: 系统字段名」，从上到下',
+  `remark` longtext COMMENT '备注',
+  `create_user` varchar(255) DEFAULT NULL COMMENT '创建人',
+  `update_user` varchar(255) DEFAULT NULL COMMENT '更新人',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime DEFAULT NULL,
+  `deleted_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_name` (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='测试用例导入/导出模板';
+
+INSERT IGNORE INTO `goadmin_menu` (`id`,`parent_id`,`type`,`order`,`title`,`icon`,`uri`,`header`,`plugin_name`,`uuid`,`created_at`,`updated_at`) VALUES
+(2766,216,1,13,'测试用例模板','fa-table','/info/test_case_template','','',NULL,NOW(),NOW());
+
+INSERT IGNORE INTO `goadmin_permissions` (`id`,`name`,`slug`,`http_method`,`http_path`,`created_at`,`updated_at`) VALUES
+(310,'test_case_template 查询','test_case_template_query','GET','/info/test_case_template',NOW(),NOW()),
+(311,'test_case_template 新建页面','test_case_template_new','GET','/info/test_case_template/new',NOW(),NOW()),
+(312,'test_case_template 编辑页面','test_case_template_edit','GET','/info/test_case_template/edit',NOW(),NOW()),
+(313,'test_case_template 新建','test_case_template_insert','POST','/new/test_case_template',NOW(),NOW()),
+(314,'test_case_template 编辑','test_case_template_update','POST','/edit/test_case_template',NOW(),NOW()),
+(315,'test_case_template 删除','test_case_template_delete','POST','/delete/test_case_template',NOW(),NOW()),
+(316,'test_case_template 导出','test_case_template_export','POST','/export/test_case_template',NOW(),NOW());
+
+INSERT IGNORE INTO `goadmin_role_permissions` (`role_id`,`permission_id`,`created_at`,`updated_at`) VALUES
+(1,310,NOW(),NOW()),(1,311,NOW(),NOW()),(1,312,NOW(),NOW()),(1,313,NOW(),NOW()),
+(1,314,NOW(),NOW()),(1,315,NOW(),NOW()),(1,316,NOW(),NOW());
+
+INSERT IGNORE INTO `goadmin_role_menu` (`role_id`,`menu_id`,`created_at`,`updated_at`) VALUES
+(1,2766,NOW(),NOW());
