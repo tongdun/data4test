@@ -268,7 +268,7 @@ func GetSpecialStr(lang, rawStr string) (newStr string) {
 func GetTimeFormatData(rawStr string) (newStr string) {
 	strByte := []byte(rawStr)
 	newStr = rawStr
-	timeFormatReg := regexp.MustCompile(`\{TimeFormat\((.+)\)\}`)
+	timeFormatReg := regexp.MustCompile(`\{TimeFormat\(([^)]+)\)\}`)
 	timeFormatMatch := timeFormatReg.FindAllSubmatch(strByte, -1)
 	timeNow := time.Now()
 	if len(timeFormatMatch) > 0 {

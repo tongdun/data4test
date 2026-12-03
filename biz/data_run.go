@@ -610,7 +610,7 @@ func (df DataFile) RunStandard(product, filePath, mode, source, dataContent stri
 		go df.CreateDataOrderByKey(lang, filePath, depOutVars) // 无依赖，异步执行生成动作：create_xxx
 	}
 	_ = df.RecordDataOrderByKey(bodys)       // 有依赖，同步执行记录动作：record_xxx
-	_ = df.ModifyFileWithData(bodys)         // 有依赖，同步执行模板动作：modify_file
+	_ = df.ModifyFileWithData(lang, bodys)         // 有依赖，同步执行模板动作：modify_file
 	_ = df.SetSleepActionByTrigger("before") // 请求前 sleep
 	//Logger.Debug("执行请求")
 	if err != nil {

@@ -216,8 +216,9 @@ func (df DataFile) RecordDataOrderByKey(bodys []map[string]interface{}) (err err
 	return
 }
 
-func (df DataFile) ModifyFileWithData(bodys []map[string]interface{}) (err error) {
+func (df DataFile) ModifyFileWithData(lang string, bodys []map[string]interface{}) (err error) {
 	if len(bodys) == 0 {
+		Logger.Warning(T("warning.modify_file_empty_body"))
 		return
 	}
 
@@ -251,7 +252,7 @@ func (df DataFile) ModifyFileWithData(bodys []map[string]interface{}) (err error
 		if len(tmps) >= 2 {
 			templateName = tmps[0]
 			targetName = tmps[1]
-			comReg := regexp.MustCompile(`\{(.+)\}`)
+			comReg := regexp.MustCompile(`\{([^{}]+)\}`)
 			comMatch := comReg.FindAllSubmatch([]byte(targetName), -1)
 			if len(comMatch) > 0 {
 				for i := range comMatch {
@@ -267,8 +268,6 @@ func (df DataFile) ModifyFileWithData(bodys []map[string]interface{}) (err error
 						return
 					}
 				}
-			} else {
-				Logger.Warning(T("warning.no_data_to_replace"), targetName)
 			}
 		} else {
 			err = fmt.Errorf(T("error.modify_file_incomplete"))
@@ -286,34 +285,34 @@ func (df DataFile) ModifyFileWithData(bodys []map[string]interface{}) (err error
 			return
 		}
 
-		strByte := []byte(content)
 		newStr := string(content)
-		// 匹配字符串
-		comReg := regexp.MustCompile(`\{(.+)\}`)
-		comMatch := comReg.FindAllSubmatch(strByte, -1)
-		if len(comMatch) > 0 {
-			for i := range comMatch {
-				var ret string
-				dataName := string(comMatch[i][1])
-				rawStrDef := string(comMatch[i][0])
-				if _, ok := tmpBody[dataName]; ok {
-					ret = Interface2Str(tmpBody[dataName])
-				} else {
-					err = fmt.Errorf(T("error.variable_not_found"), dataName)
-					Logger.Error("%s", err)
-					return
-				}
 
-				if len(ret) > 0 {
-					newStr = strings.Replace(newStr, rawStrDef, ret, -1)
-				}
-			}
-			err = ioutil.WriteFile(targetFilePath, []byte(newStr), 0644)
-			if err != nil {
+		// 先解析内置函数/系统参数占位符（如 {TimeFormat(2006-01-02)}、{Date}、{Uuid} 等）
+		newStr = GetSpecialStr(lang, newStr)
+
+		// 再解析请求体字段占位符 {field}
+		comReg := regexp.MustCompile(`\{([^{}]+)\}`)
+		comMatch := comReg.FindAllSubmatch([]byte(newStr), -1)
+		for i := range comMatch {
+			var ret string
+			dataName := string(comMatch[i][1])
+			rawStrDef := string(comMatch[i][0])
+			if _, ok := tmpBody[dataName]; ok {
+				ret = Interface2Str(tmpBody[dataName])
+			} else {
+				err = fmt.Errorf(T("error.variable_not_found"), dataName)
 				Logger.Error("%s", err)
+				return
 			}
-		} else {
-			Logger.Warning(T("warning.no_placeholder_data"), templateFilePath)
+
+			if len(ret) > 0 {
+				newStr = strings.Replace(newStr, rawStrDef, ret, -1)
+			}
+		}
+
+		err = ioutil.WriteFile(targetFilePath, []byte(newStr), 0644)
+		if err != nil {
+			Logger.Error("%s", err)
 		}
 	}
 	return
