@@ -73,5 +73,6 @@ var Generators = map[string]table.Generator{
 	"dashboard":               GetDashboardTable,
 	"case_statistics":         GetCaseStatisticsTable,
 	"case_statistics_report":  GetCaseStatisticsReportTable,
+	"test_case_template":      GetTestCaseTemplateTable,
 	// generators end
 }

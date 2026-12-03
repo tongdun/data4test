@@ -1558,5 +1558,10 @@
   "task_orchestration.report_interrupted": "执行已中断，请重新触发编排",
   "error.scene_repeat_panic": "场景重复执行异常: %v",
   "error.orchestration_import_dependencies_missing": "导入依赖不完整: %s",
-  "common.console_loading": "控制台加载中…"
+  "common.console_loading": "控制台加载中…",
+  "test_case_template.title": "用例模板",
+  "test_case_template.description": "测试用例导入/导出模板，定义导出列（表头与字段映射）",
+  "test_case_template.columns": "列定义",
+  "test_case_template.help_columns": "YAML格式，每行一列：Excel列名: 系统字段名（e.g.: 用例编号: case_number）",
+  "test_case_template.update_user": "更新人"
 }

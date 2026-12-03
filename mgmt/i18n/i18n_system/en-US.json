@@ -1558,5 +1558,10 @@
   "task_orchestration.report_interrupted": "Execution was interrupted, please run again",
   "error.scene_repeat_panic": "Repeated scene execution panicked: %v",
   "error.orchestration_import_dependencies_missing": "Incomplete import dependencies: %s",
-  "common.console_loading": "Loading console…"
+  "common.console_loading": "Loading console…",
+  "test_case_template.title": "Case Template",
+  "test_case_template.description": "Test case import/export template defining the exported columns (header and field mapping).",
+  "test_case_template.columns": "Columns",
+  "test_case_template.help_columns": "YAML format, one column per line: Excel column: system field (e.g.: Case ID: case_number)",
+  "test_case_template.update_user": "Updater"
 }
