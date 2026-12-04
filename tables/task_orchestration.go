@@ -217,14 +217,29 @@ func GetTaskOrchestrationTable(ctx *context.Context) table.Table {
 	info.SetGetDataFn(orchestrationListData)
 
 	formList := orchestration.GetForm()
+	// 新建提交后校验失败时，GoAdmin 会用同一个 POST 请求重新生成表单，
+	// 这里回填已提交内容，避免「关联任务」等输入被清空、要求用户重填。
+	postedFormValue := func(key string) string {
+		if ctx.Request.Method != http.MethodPost || ctx.Request.MultipartForm == nil {
+			return ""
+		}
+		values := ctx.Request.MultipartForm.Value[key]
+		if len(values) == 0 {
+			return ""
+		}
+		return template.HTMLEscapeString(strings.Join(values, ","))
+	}
 	formList.AddField(biz.T("common.id"), "id", db.Int, form.Default).FieldDisableWhenCreate()
-	formList.AddField(biz.T("task_orchestration.orchestration_name"), "orchestration_name", db.Varchar, form.Text)
+	formList.AddField(biz.T("task_orchestration.orchestration_name"), "orchestration_name", db.Varchar, form.Text).
+		FieldDefault(postedFormValue("orchestration_name"))
 	formList.AddField(biz.T("task_orchestration.task_list"), "task_list", db.Longtext, form.TextArea).
+		FieldDefault(postedFormValue("task_list")).
 		FieldHelpMsg(template2.HTML(biz.T("task_orchestration.task_list_help"))).
 		FieldMust()
 	formList.AddField(biz.T("task_orchestration.product_list"), "product_list", db.Varchar, form.Select).
-		FieldOptions(products)
-	formList.AddField(biz.T("common.remark"), "remark", db.Longtext, form.TextArea)
+		FieldDefault(postedFormValue("product_list")).FieldOptions(products)
+	formList.AddField(biz.T("common.remark"), "remark", db.Longtext, form.TextArea).
+		FieldDefault(postedFormValue("remark"))
 	formList.AddField(biz.T("common.task_status"), "orchestration_status", db.Enum, form.Text).
 		FieldHide().FieldDefault(biz.OrchestrationStatusNotStarted).FieldDisableWhenCreate().FieldDisableWhenUpdate()
 	formList.AddField(biz.T("task_orchestration.last_at"), "last_at", db.Timestamp, form.Datetime).
