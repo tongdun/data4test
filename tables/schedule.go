@@ -298,10 +298,14 @@ func GetScheduleTable(ctx *context.Context) table.Table {
 
 	orchestrationOptions := biz.GetOrchestrationOptions()
 	buildJoinPanel := func(ctx *context.Context, panel *types.FormPanel, defaultIds string) *types.FormPanel {
-		panel.AddField(biz.T("common.selected_ids"), "ids", db.Varchar, form.Text).
-			FieldDefault(defaultIds).FieldDisplayButCanNotEditWhenCreate()
+		selectedIds := normalizeJoinIds(defaultIds)
+		idsField := panel.AddField(biz.T("common.selected_ids"), "ids", db.Varchar, form.Text).
+			FieldDefault(selectedIds).FieldDisplayButCanNotEditWhenCreate().FieldHeadWidth(3)
+		if selectedIds == "" {
+			idsField.FieldHelpMsg(template2.HTML(`<span class="text-warning">` + biz.T("error.orchestration_select_task_first") + `</span>`))
+		}
 		panel.AddField(biz.T("task_orchestration.join_select"), "orchestration_id", db.Varchar, form.SelectSingle).
-			FieldOptions(orchestrationOptions)
+			FieldOptions(orchestrationOptions).FieldHeadWidth(3)
 		panel.EnableAjaxData(types.AjaxData{DisableJump: true, SuccessJS: `$.pjax.reload('#pjax-container');`})
 		return panel
 	}
@@ -653,6 +657,20 @@ func GetScheduleTable(ctx *context.Context) table.Table {
 	return schedule
 }
 
+// normalizeJoinIds 清理列表批量选择传来的编号串：
+// 丢弃空白与 undefined/null，保留有效编号并以英文逗号连接，去掉首尾及重复逗号。
+func normalizeJoinIds(raw string) string {
+	ids := make([]string, 0, 4)
+	for _, id := range strings.Split(raw, ",") {
+		id = strings.TrimSpace(id)
+		if id == "" || id == "undefined" || id == "null" {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	return strings.Join(ids, ",")
+}
+
 // RegisterScheduleOrchestrationJoinRoutes 注册定时任务列表中批量和单行「加入编排」接口。
 func RegisterScheduleOrchestrationJoinRoutes(router *gin.Engine) {
 	guard := orchestrationJoinAuthorization(engine.User)
@@ -679,9 +697,9 @@ func orchestrationJoinAuthorization(getUser func(interface{}) (adminModels.UserM
 
 func joinScheduleToOrchestration(c *gin.Context) {
 	orchestrationId := c.PostForm("orchestration_id")
-	ids := c.PostForm("ids")
-	if len(strings.TrimSpace(ids)) == 0 || ids == "," {
-		ids = c.PostForm("id")
+	ids := normalizeJoinIds(c.PostForm("ids"))
+	if ids == "" {
+		ids = normalizeJoinIds(c.PostForm("id"))
 	}
 	if len(strings.TrimSpace(orchestrationId)) == 0 {
 		c.JSON(http.StatusBadRequest, map[string]interface{}{
