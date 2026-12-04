@@ -393,8 +393,41 @@ func applyOrchestrationLikeFilter(q *gorm.DB, params parameter.Parameters, field
 	}
 }
 
+// orchestrationRowData 单行编排转列表数据（列表、编辑页、详情页共用同一字段结构）
+func orchestrationRowData(row biz.DbTaskOrchestration) map[string]interface{} {
+	id, _ := strconv.ParseInt(row.Id, 10, 64)
+	return map[string]interface{}{
+		"id":                   id,
+		"orchestration_name":   row.OrchestrationName,
+		"task_list":            row.TaskList,
+		"product_list":         row.ProductList,
+		"orchestration_status": row.OrchestrationStatus,
+		"last_at":              row.LastAt,
+		"remark":               row.Remark,
+		"user_name":            row.UserName,
+		"created_at":           row.CreatedAt,
+		"updated_at":           row.UpdatedAt,
+		"deleted_at":           row.DeletedAt,
+	}
+}
+
 // orchestrationListData 任务编排列表数据：筛选、排序、分页与 GoAdmin 原生列表行为保持一致
 func orchestrationListData(params parameter.Parameters) ([]map[string]interface{}, int) {
+	// 编辑页/详情页通过 GetDataWithId 也会走到这里，此时必须按主键取单条记录；
+	// 否则会返回列表第一行，导致编辑页展示成另一条编排。
+	if pk := strings.TrimSpace(params.PK()); pk != "" {
+		var row biz.DbTaskOrchestration
+		if err := models.Orm.Table("task_orchestration").
+			Where("id = ? and deleted_at is null", pk).Find(&row).Error; err != nil {
+			biz.Logger.Error("查询任务编排详情失败: %v", err)
+			return nil, 0
+		}
+		if len(row.Id) == 0 {
+			return nil, 0
+		}
+		return []map[string]interface{}{orchestrationRowData(row)}, 1
+	}
+
 	var total int64
 	if err := orchestrationFilteredQuery(params).Count(&total).Error; err != nil {
 		biz.Logger.Error("查询任务编排列表失败: %v", err)
@@ -430,20 +463,7 @@ func orchestrationListData(params parameter.Parameters) ([]map[string]interface{
 
 	data := make([]map[string]interface{}, 0, len(rows))
 	for _, row := range rows {
-		id, _ := strconv.ParseInt(row.Id, 10, 64)
-		data = append(data, map[string]interface{}{
-			"id":                   id,
-			"orchestration_name":   row.OrchestrationName,
-			"task_list":            row.TaskList,
-			"product_list":         row.ProductList,
-			"orchestration_status": row.OrchestrationStatus,
-			"last_at":              row.LastAt,
-			"remark":               row.Remark,
-			"user_name":            row.UserName,
-			"created_at":           row.CreatedAt,
-			"updated_at":           row.UpdatedAt,
-			"deleted_at":           row.DeletedAt,
-		})
+		data = append(data, orchestrationRowData(row))
 	}
 	return data, int(total)
 }

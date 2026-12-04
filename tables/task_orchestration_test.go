@@ -226,3 +226,30 @@ func TestOrchestrationFiltersCombineWithProductFilter(t *testing.T) {
 		}
 	}
 }
+
+// 编辑页/详情页通过 GetDataWithId 复用列表的 GetDataFn，
+// 传入主键时必须只返回该条记录，否则会展示成列表第一行（曾导致编辑页只显示 1 条任务）。
+func TestOrchestrationDataFnHonorsPrimaryKey(t *testing.T) {
+	setupOrchestrationTableDB(t)
+	info := orchestrationTableInfo(t)
+	if info.GetDataFn == nil {
+		t.Fatal("任务编排应配置 GetDataFn")
+	}
+
+	data, total := info.GetDataFn(parameter.BaseParam().WithPKs("2"))
+	if total != 1 || len(data) != 1 {
+		t.Fatalf("按主键查询应返回 1 条，实际 total=%d len=%d", total, len(data))
+	}
+	if got := data[0]["orchestration_name"]; got != "编排产品命中" {
+		t.Errorf("应返回主键 2 的编排，实际 %v", got)
+	}
+	if got := data[0]["task_list"]; got != "T2" {
+		t.Errorf("task_list 应为 T2，实际 %v", got)
+	}
+
+	// 无主键的列表查询行为不变
+	list, listTotal := info.GetDataFn(listParams(nil, 1, 10))
+	if listTotal != 5 || len(list) != 5 {
+		t.Errorf("列表查询应返回 5 条，实际 total=%d len=%d", listTotal, len(list))
+	}
+}
