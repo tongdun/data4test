@@ -7,6 +7,8 @@
 - record_xls / record_excel / record_xlsx (Same action, records the current request data as an Excel file)
 - modify_file (Generates a new file with request data based on the template file)
 - rsa_encrypt (Encrypts plaintext with an RSA public key using PKCS1_v1_5 padding, JSEncrypt-compatible, and outputs the Base64 result as a variable for downstream cases)
+- upload_sftp (Uploads a local file to an SFTP server)
+- upload_ftp (Uploads a local file to an FTP server)
 
 ##### Usage Examples:
 ```action:
@@ -34,6 +36,10 @@
     -----BEGIN PUBLIC KEY-----
     MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA...
     -----END PUBLIC KEY-----
+- type: upload_sftp
+  value: host:port:username:password:local_file:remote_path  // Uploads a local file via SFTP; port optional (default 22); every field supports {var} placeholders; remote_path is the remote directory (auto-created if missing) and the local file name is appended automatically
+- type: upload_ftp
+  value: host:port:username:password:local_file:remote_path  // Uploads a local file via FTP; port optional (default 21); every field supports {var} placeholders; remote_path is the remote directory (auto-created if missing) and the local file name is appended automatically
 - type: loop     // todo
   value: 5:10    // Before the colon is the interval time, after the colon is the number of cycles. If the number of cycles is not specified, it defaults to 3 times. Request the interface every 5 seconds. Exit the loop if the assertion passes, for a total of 10 cycles. If the assertion fails on the last request, the entire process is considered a failure.
 ```
