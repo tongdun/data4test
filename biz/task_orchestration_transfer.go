@@ -493,6 +493,7 @@ func importSingleOrchestration(k KOrchestration, mode, userName string) (err err
 			TaskList:            strings.Join(names, "\n"),
 			ProductList:         k.Products,
 			OrchestrationStatus: OrchestrationStatusNotStarted,
+			OrchestrationPhase:  OrchestrationPhaseOrchestrating,
 			Remark:              k.Remark,
 			UserName:            userName,
 			CreatedAt:           time.Now().Format(baseFormat),

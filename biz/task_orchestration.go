@@ -264,7 +264,7 @@ func orchestrationDisplayProducts(orch *DbTaskOrchestration, byName map[string]D
 	return GetOrchestrationEffectiveProducts(orch, tasks)
 }
 
-// CopyTaskOrchestration 复制编排，名称追加"_副本"，状态重置为未执行
+// CopyTaskOrchestration 复制编排，名称追加"_副本"，执行状态重置为未执行、编排状态重置为编排中
 func CopyTaskOrchestration(id, userName string) (err error) {
 	orch, err := GetTaskOrchestrationById(id)
 	if err != nil {
@@ -276,6 +276,7 @@ func CopyTaskOrchestration(id, userName string) (err error) {
 		TaskList:            NormalizeTaskList(orch.TaskList),
 		ProductList:         orch.ProductList,
 		OrchestrationStatus: OrchestrationStatusNotStarted,
+		OrchestrationPhase:  OrchestrationPhaseOrchestrating,
 		Remark:              orch.Remark,
 		UserName:            userName,
 		CreatedAt:           time.Now().Format(baseFormat),
