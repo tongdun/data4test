@@ -1523,7 +1523,7 @@
   "task_orchestration.export_fail": "Export failed",
   "task_orchestration.export_select_first": "Please select an orchestration first",
   "task_orchestration.conflict_orchestration": "Orchestration",
-  "error.orchestration_select_task_first": "Please select a task first",
+  "error.orchestration_select_task_first": "Please select scheduled tasks",
   "task_orchestration.btn_add_to_orchestration": "Add to Orchestration",
   "task_orchestration.join_title": "Add to Orchestration",
   "task_orchestration.join_select": "Target Orchestration",

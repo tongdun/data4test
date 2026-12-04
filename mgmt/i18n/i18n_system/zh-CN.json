@@ -1523,7 +1523,7 @@
   "task_orchestration.export_fail": "导出失败",
   "task_orchestration.export_select_first": "请先选择编排",
   "task_orchestration.conflict_orchestration": "编排",
-  "error.orchestration_select_task_first": "请先选择任务",
+  "error.orchestration_select_task_first": "请选择定时任务",
   "task_orchestration.btn_add_to_orchestration": "加入编排",
   "task_orchestration.join_title": "加入编排",
   "task_orchestration.join_select": "目标编排",
