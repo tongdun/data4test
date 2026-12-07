@@ -10,7 +10,7 @@
 - rsa_encrypt  使用RSA公钥对明文做加密
 - upload_sftp   连接SFTP服务器上传本地文件
 - upload_ftp    连接FTP服务器上传本地文件
-- loop      // 循环执行 (todo)
+- loop      // 循环请求接口直到断言通过
 
 ##### 使用示例：
 ```action:
@@ -42,8 +42,8 @@
   value: host:port:username:password:local_file:remote_path  // SFTP上传本地文件；端口可空(默认22)，各字段支持{变量}占位符，remote_path为远端目录(不存在会自动创建)并自动拼本地文件名
 - type: upload_ftp
   value: host:port:username:password:local_file:remote_path  // FTP上传本地文件；端口可空(默认21)，各字段支持{变量}占位符，remote_path为远端目录(不存在会自动创建)并自动拼本地文件名
-- type: loop     // todo
-  value: 5:10    // 冒号前是间隔时间，冒号后是循环次数，循环次数不写默认3次。每隔5秒请求一次接口，断言通过则退出循环，共循环请求10次，如果最后一次请求断言存在失败，则失败
+- type: loop
+  value: 5:10    // 冒号前是间隔秒数，冒号后是循环次数，循环次数不写默认3次。每隔5秒请求一次接口，断言通过即退出循环，共最多循环10次；若最后一次断言仍失败则判失败。多轮请求的结果逐次追加到 test_result/failReason/response/request
 ```
 
 ##### 动作执行时机（trigger）
