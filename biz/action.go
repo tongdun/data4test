@@ -135,6 +135,35 @@ func (df DataFile) setSleepAction(trigger string) (err error) {
 	return
 }
 
+// ParseLoopAction 解析 loop 动作，返回 (间隔秒数, 循环次数)。
+// 无 loop 动作时返回 (0, 1) 即只执行一次。value 格式：间隔秒数[:循环次数]，循环次数缺省为 3。
+func (df DataFile) ParseLoopAction() (interval, count int) {
+	interval, count = 0, 1
+	for _, a := range df.Action {
+		if a.Type != "loop" {
+			continue
+		}
+		s := Interface2Str(a.Value) // "5:10" 或 "5"
+		parts := strings.Split(s, ":")
+		iv, err := strconv.Atoi(strings.TrimSpace(parts[0]))
+		if err != nil {
+			Logger.Error(T("error.loop_value_invalid"), s)
+			return 0, 1
+		}
+		count = 3 // 缺省循环次数
+		if len(parts) >= 2 {
+			cv, err2 := strconv.Atoi(strings.TrimSpace(parts[1]))
+			if err2 != nil || cv < 1 {
+				Logger.Error(T("error.loop_value_invalid"), s)
+				return 0, 1
+			}
+			count = cv
+		}
+		return iv, count
+	}
+	return
+}
+
 func (df DataFile) ChangeOutputValue(outputRaw map[string][]interface{}) (outputMap map[string][]interface{}, err error) {
 	if len(df.Action) > 0 {
 		for _, item := range df.Action {
@@ -217,11 +246,6 @@ func (df DataFile) RecordDataOrderByKey(bodys []map[string]interface{}) (err err
 }
 
 func (df DataFile) ModifyFileWithData(lang string, bodys []map[string]interface{}) (err error) {
-	if len(bodys) == 0 {
-		Logger.Warning(T("warning.modify_file_empty_body"))
-		return
-	}
-
 	var isRecordFile bool
 	var fileValue interface{}
 
@@ -247,7 +271,9 @@ func (df DataFile) ModifyFileWithData(lang string, bodys []map[string]interface{
 		tmps := strings.Split(tmpValue, ":") // name.xml:name_{uniValueVarName}.xml
 
 		tmpBody := make(map[string]interface{})
-		tmpBody = bodys[0]
+		if len(bodys) > 0 {
+			tmpBody = bodys[0]
+		}
 
 		if len(tmps) >= 2 {
 			templateName = tmps[0]

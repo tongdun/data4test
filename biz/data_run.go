@@ -609,10 +609,10 @@ func (df DataFile) RunStandard(product, filePath, mode, source, dataContent stri
 	} else {
 		go df.CreateDataOrderByKey(lang, filePath, depOutVars) // 无依赖，异步执行生成动作：create_xxx
 	}
-	_ = df.RecordDataOrderByKey(bodys)       // 有依赖，同步执行记录动作：record_xxx
-	_ = df.ModifyFileWithData(lang, bodys)         // 有依赖，同步执行模板动作：modify_file
-	err = df.UploadFileAction(lang, depOutVars)    // 有依赖，同步执行上传动作：upload_sftp/upload_ftp（失败则终止并返回错误）
-	_ = df.SetSleepActionByTrigger("before") // 请求前 sleep
+	_ = df.RecordDataOrderByKey(bodys)          // 有依赖，同步执行记录动作：record_xxx
+	_ = df.ModifyFileWithData(lang, bodys)      // 有依赖，同步执行模板动作：modify_file
+	err = df.UploadFileAction(lang, depOutVars) // 有依赖，同步执行上传动作：upload_sftp/upload_ftp（失败则终止并返回错误）
+	_ = df.SetSleepActionByTrigger("before")    // 请求前 sleep
 	//Logger.Debug("执行请求")
 	if err != nil {
 		Logger.Error("%s", err)
@@ -620,50 +620,31 @@ func (df DataFile) RunStandard(product, filePath, mode, source, dataContent stri
 		return
 	}
 
+	loopInterval, loopCount := df.ParseLoopAction()
+	var loopDst string
+	if loopCount > 1 {
+		loopDst, _ = GetResultFilePath(filePath) // loop 多轮共用一个历史文件
+	}
+	var allRequest, allResponse, allTestResult, allFailReason []string
+	var dstTmp string
+
 	var respHeaderList []map[string]string
 	var resList [][]byte
 	var errs []error
-	if !isOnly {
-		tag := 0
-		if df.GetIsParallel() { //控制台过来的并发有bug
-			wg := sync.WaitGroup{}
-			for _, url := range urls {
-				if len(querys) > 0 {
-					for _, data := range querys {
-						dJson, _ := json.Marshal(data)
-						if tag == 0 {
-							df.Request = []string{string(dJson)}
-						} else {
-							df.Request = append(df.Request, string(dJson))
-						}
-						tag++
-						wg.Add(1)
-						go func(method, url string, data map[string]interface{}, header map[string]interface{}) {
-							defer wg.Add(-1)
-							respHeader, res, err := RunHttp(method, url, data, header, rHeader)
-							resList = append(resList, res)
-							respHeaderList = append(respHeaderList, respHeader)
-							df.Response = append(df.Response, string(res))
-							errs = append(errs, err)
-						}(df.Api.Method, url, data, header)
-					}
-				} else if len(bodys) > 0 || len(bodyList) > 0 {
-					if len(bodyList) > 0 {
-						if len(bodyList) > 0 {
-							var jsonNew = jsoniter.ConfigCompatibleWithStandardLibrary
-							readerNew, _ := jsonNew.Marshal(&bodyList)
-							df.Request = []string{string(readerNew)}
-							res, err := RunHttpJsonList(df.Api.Method, url, bodyList, header)
-							if err != nil {
-								Logger.Debug("%s", err)
-							}
-							resList = append(resList, res)
-							df.Response = append(df.Response, string(res))
-							errs = append(errs, err)
-						}
-					} else {
-						wg.Add(len(bodys)) // 一次把全部需要等待的任务加上
-						for _, data := range bodys {
+	for attempt := 1; attempt <= loopCount; attempt++ {
+		// 每轮重置，保证相互独立；但汇总到 all* 留存轮询过程
+		respHeaderList, resList, errs = nil, nil, nil
+		df.Request, df.Response = nil, nil
+		df.TestResult, df.FailReason = nil, nil
+		Logger.Info(T("info.loop_attempt"), attempt, loopCount)
+
+		if !isOnly {
+			tag := 0
+			if df.GetIsParallel() { //控制台过来的并发有bug
+				wg := sync.WaitGroup{}
+				for _, url := range urls {
+					if len(querys) > 0 {
+						for _, data := range querys {
 							dJson, _ := json.Marshal(data)
 							if tag == 0 {
 								df.Request = []string{string(dJson)}
@@ -671,128 +652,185 @@ func (df DataFile) RunStandard(product, filePath, mode, source, dataContent stri
 								df.Request = append(df.Request, string(dJson))
 							}
 							tag++
-							//wg.Add(1)  // 定时任务执行过程中，会概率性发生panic
+							wg.Add(1)
 							go func(method, url string, data map[string]interface{}, header map[string]interface{}) {
 								defer wg.Add(-1)
 								respHeader, res, err := RunHttp(method, url, data, header, rHeader)
-								respHeaderList = append(respHeaderList, respHeader)
 								resList = append(resList, res)
+								respHeaderList = append(respHeaderList, respHeader)
 								df.Response = append(df.Response, string(res))
 								errs = append(errs, err)
 							}(df.Api.Method, url, data, header)
 						}
-					}
-				} else {
-					df.Request = []string{} // 没有请求参数，默认置空
-					wg.Add(1)
-					go func(method, url string, header map[string]interface{}) {
-						respHeader, res, err := RunHttp(method, url, nil, header, rHeader)
-						respHeaderList = append(respHeaderList, respHeader)
-						resList = append(resList, res)
-						df.Response = append(df.Response, string(res))
-						errs = append(errs, err)
-					}(df.Api.Method, url, header)
-				}
-				wg.Wait()
-			}
-		} else {
-			for _, url := range urls {
-				if len(querys) > 0 {
-					for _, data := range querys {
-						var tUrl string
-						dJson, _ := json.Marshal(data)
-						if tag == 0 {
-							df.Request = []string{string(dJson)}
-						} else {
-							df.Request = append(df.Request, string(dJson))
-						}
-						tag++
-						if df.Api.Method == "delete" {
-							subTag := 0
-							for k, v := range data {
-								strV := Interface2Str(v)
-								if subTag == 0 {
-									tUrl = fmt.Sprintf("%s?%s=%s", url, k, strV)
-								} else {
-									tUrl = fmt.Sprintf("%s&%s=%s", tUrl, k, strV)
-								}
-								subTag++
-							}
-							respHeader, res, err := RunHttp(df.Api.Method, tUrl, nil, header, rHeader)
-							respHeaderList = append(respHeaderList, respHeader)
-							resList = append(resList, res)
-							df.Response = append(df.Response, string(res))
-							errs = append(errs, err)
-						} else {
-							respHeader, res, err := RunHttp(df.Api.Method, url, data, header, rHeader)
-							respHeaderList = append(respHeaderList, respHeader)
-							resList = append(resList, res)
-							df.Response = append(df.Response, string(res))
-							errs = append(errs, err)
-						}
-						_ = df.SetSleepActionByTrigger("after")
-					}
-				} else if len(bodys) > 0 || len(bodyList) > 0 {
-					if len(bodyList) > 0 {
+					} else if len(bodys) > 0 || len(bodyList) > 0 {
 						if len(bodyList) > 0 {
-							var jsonNew = jsoniter.ConfigCompatibleWithStandardLibrary
-							readerNew, _ := jsonNew.Marshal(&bodyList)
-							df.Request = []string{string(readerNew)}
-							res, err := RunHttpJsonList(df.Api.Method, url, bodyList, header)
-							if err != nil {
-								Logger.Debug("%s", err)
+							if len(bodyList) > 0 {
+								var jsonNew = jsoniter.ConfigCompatibleWithStandardLibrary
+								readerNew, _ := jsonNew.Marshal(&bodyList)
+								df.Request = []string{string(readerNew)}
+								res, err := RunHttpJsonList(df.Api.Method, url, bodyList, header)
+								if err != nil {
+									Logger.Debug("%s", err)
+								}
+								resList = append(resList, res)
+								df.Response = append(df.Response, string(res))
+								errs = append(errs, err)
 							}
-							resList = append(resList, res)
-							df.Response = append(df.Response, string(res))
-							errs = append(errs, err)
+						} else {
+							wg.Add(len(bodys)) // 一次把全部需要等待的任务加上
+							for _, data := range bodys {
+								dJson, _ := json.Marshal(data)
+								if tag == 0 {
+									df.Request = []string{string(dJson)}
+								} else {
+									df.Request = append(df.Request, string(dJson))
+								}
+								tag++
+								//wg.Add(1)  // 定时任务执行过程中，会概率性发生panic
+								go func(method, url string, data map[string]interface{}, header map[string]interface{}) {
+									defer wg.Add(-1)
+									respHeader, res, err := RunHttp(method, url, data, header, rHeader)
+									respHeaderList = append(respHeaderList, respHeader)
+									resList = append(resList, res)
+									df.Response = append(df.Response, string(res))
+									errs = append(errs, err)
+								}(df.Api.Method, url, data, header)
+							}
 						}
 					} else {
-						for _, data := range bodys {
-							var dJson []byte
-							dJson, errTmp := json.Marshal(data)
-							if errTmp != nil {
-								var jsonNew = jsoniter.ConfigCompatibleWithStandardLibrary
-								dJsonTmp, err2 := jsonNew.Marshal(&data)
-								if err2 != nil {
-									Logger.Error("%s", err2)
-									err = err2
-									return
-								}
-								dJson = dJsonTmp
-							}
+						df.Request = []string{} // 没有请求参数，默认置空
+						wg.Add(1)
+						go func(method, url string, header map[string]interface{}) {
+							respHeader, res, err := RunHttp(method, url, nil, header, rHeader)
+							respHeaderList = append(respHeaderList, respHeader)
+							resList = append(resList, res)
+							df.Response = append(df.Response, string(res))
+							errs = append(errs, err)
+						}(df.Api.Method, url, header)
+					}
+					wg.Wait()
+				}
+			} else {
+				for _, url := range urls {
+					if len(querys) > 0 {
+						for _, data := range querys {
+							var tUrl string
+							dJson, _ := json.Marshal(data)
 							if tag == 0 {
 								df.Request = []string{string(dJson)}
 							} else {
 								df.Request = append(df.Request, string(dJson))
 							}
 							tag++
-							respHeader, res, err := RunHttp(df.Api.Method, url, data, header, rHeader)
-							respHeaderList = append(respHeaderList, respHeader)
-							resList = append(resList, res)
-							df.Response = append(df.Response, string(res))
-							errs = append(errs, err)
+							if df.Api.Method == "delete" {
+								subTag := 0
+								for k, v := range data {
+									strV := Interface2Str(v)
+									if subTag == 0 {
+										tUrl = fmt.Sprintf("%s?%s=%s", url, k, strV)
+									} else {
+										tUrl = fmt.Sprintf("%s&%s=%s", tUrl, k, strV)
+									}
+									subTag++
+								}
+								respHeader, res, err := RunHttp(df.Api.Method, tUrl, nil, header, rHeader)
+								respHeaderList = append(respHeaderList, respHeader)
+								resList = append(resList, res)
+								df.Response = append(df.Response, string(res))
+								errs = append(errs, err)
+							} else {
+								respHeader, res, err := RunHttp(df.Api.Method, url, data, header, rHeader)
+								respHeaderList = append(respHeaderList, respHeader)
+								resList = append(resList, res)
+								df.Response = append(df.Response, string(res))
+								errs = append(errs, err)
+							}
 							_ = df.SetSleepActionByTrigger("after")
 						}
+					} else if len(bodys) > 0 || len(bodyList) > 0 {
+						if len(bodyList) > 0 {
+							if len(bodyList) > 0 {
+								var jsonNew = jsoniter.ConfigCompatibleWithStandardLibrary
+								readerNew, _ := jsonNew.Marshal(&bodyList)
+								df.Request = []string{string(readerNew)}
+								res, err := RunHttpJsonList(df.Api.Method, url, bodyList, header)
+								if err != nil {
+									Logger.Debug("%s", err)
+								}
+								resList = append(resList, res)
+								df.Response = append(df.Response, string(res))
+								errs = append(errs, err)
+							}
+						} else {
+							for _, data := range bodys {
+								var dJson []byte
+								dJson, errTmp := json.Marshal(data)
+								if errTmp != nil {
+									var jsonNew = jsoniter.ConfigCompatibleWithStandardLibrary
+									dJsonTmp, err2 := jsonNew.Marshal(&data)
+									if err2 != nil {
+										Logger.Error("%s", err2)
+										err = err2
+										return
+									}
+									dJson = dJsonTmp
+								}
+								if tag == 0 {
+									df.Request = []string{string(dJson)}
+								} else {
+									df.Request = append(df.Request, string(dJson))
+								}
+								tag++
+								respHeader, res, err := RunHttp(df.Api.Method, url, data, header, rHeader)
+								respHeaderList = append(respHeaderList, respHeader)
+								resList = append(resList, res)
+								df.Response = append(df.Response, string(res))
+								errs = append(errs, err)
+								_ = df.SetSleepActionByTrigger("after")
+							}
+						}
+					} else {
+						df.Request = []string{} // 当只有路由时，请求数据默认设置为空
+						respHeader, res, err := RunHttp(df.Api.Method, url, nil, header, rHeader)
+						if err != nil {
+							Logger.Error("%s", err)
+						}
+						respHeaderList = append(respHeaderList, respHeader)
+						resList = append(resList, res)
+						df.Response = append(df.Response, string(res))
+						errs = append(errs, err)
+						_ = df.SetSleepActionByTrigger("after")
 					}
-				} else {
-					df.Request = []string{} // 当只有路由时，请求数据默认设置为空
-					respHeader, res, err := RunHttp(df.Api.Method, url, nil, header, rHeader)
-					if err != nil {
-						Logger.Error("%s", err)
-					}
-					respHeaderList = append(respHeaderList, respHeader)
-					resList = append(resList, res)
-					df.Response = append(df.Response, string(res))
-					errs = append(errs, err)
-					_ = df.SetSleepActionByTrigger("after")
 				}
 			}
+		} else {
+			//Logger.Info(T("info.only_generate_file"), filePath)
 		}
-	} else {
-		//Logger.Info(T("info.only_generate_file"), filePath)
+
+		result, dstTmp, df.Output, err = df.GetResult(source, filePath, product, respHeaderList, resList, depOutVars, errs, loopCount <= 1)
+
+		allRequest = append(allRequest, df.Request...)
+		allResponse = append(allResponse, df.Response...)
+		allTestResult = append(allTestResult, df.TestResult...)
+		allFailReason = append(allFailReason, df.FailReason...)
+
+		if result == "pass" {
+			break
+		}
+		if attempt < loopCount && loopInterval > 0 {
+			time.Sleep(time.Duration(loopInterval) * time.Second)
+		}
 	}
 
-	result, dst, df.Output, err = df.GetResult(source, filePath, product, respHeaderList, resList, depOutVars, errs)
+	df.Request, df.Response = allRequest, allResponse
+	df.TestResult, df.FailReason = allTestResult, allFailReason
+
+	if loopCount > 1 {
+		df.writeResultFile(loopDst, filePath, source)
+		dst = loopDst
+	} else {
+		dst = dstTmp
+	}
 
 	if result != "pass" {
 		for _, item := range errs {
@@ -1453,7 +1491,7 @@ func (df DataFile) GetDepParams() (depOutDict map[string][]interface{}, err erro
 	return
 }
 
-func (df DataFile) GetResult(source, filePath, product string, respHeaderList []map[string]string, res [][]byte, inOutPutDict map[string][]interface{}, errs []error) (result, dst string, outputDict map[string][]interface{}, err error) {
+func (df *DataFile) GetResult(source, filePath, product string, respHeaderList []map[string]string, res [][]byte, inOutPutDict map[string][]interface{}, errs []error, writeFile bool) (result, dst string, outputDict map[string][]interface{}, err error) {
 	outputDict = make(map[string][]interface{})
 	authUpdates := make(map[string]string)
 	privateParamUpdates := make(map[string]interface{})
@@ -1979,41 +2017,13 @@ func (df DataFile) GetResult(source, filePath, product string, respHeaderList []
 
 	df.Output = outputDict
 
-	if strings.HasSuffix(filePath, ".json") {
-		dataInfo, errTmp = json.MarshalIndent(df, "", "    ")
-	} else {
-		dataInfo, errTmp = yaml.Marshal(df)
-	}
-
-	if errTmp != nil {
-		Logger.Error("%s", errTmp)
-		if err != nil {
-			err = fmt.Errorf("%v,%v", err, errTmp)
+	if writeFile {
+		if strings.HasSuffix(filePath, ".json") {
+			dataInfo, errTmp = json.MarshalIndent(df, "", "    ")
 		} else {
-			err = errTmp
+			dataInfo, errTmp = yaml.Marshal(df)
 		}
-	}
 
-	if strings.HasSuffix(filePath, ".json") {
-		dataWithHeader, errTmp = json.MarshalIndent(df, "", "    ")
-	} else {
-		dataWithHeader, errTmp = yaml.Marshal(df)
-	}
-
-	errTmp = ioutil.WriteFile(dst, dataWithHeader, 0644)
-
-	if errTmp != nil {
-		Logger.Error("%s", errTmp)
-		if err != nil {
-			err = fmt.Errorf("%v,%v", err, errTmp)
-		} else {
-			err = errTmp
-		}
-	}
-
-	switch source {
-	case "data", "playbook", "ai_data", "ai_playbook":
-		errTmp = ioutil.WriteFile(filePath, dataInfo, 0644)
 		if errTmp != nil {
 			Logger.Error("%s", errTmp)
 			if err != nil {
@@ -2023,6 +2033,36 @@ func (df DataFile) GetResult(source, filePath, product string, respHeaderList []
 			}
 		}
 
+		if strings.HasSuffix(filePath, ".json") {
+			dataWithHeader, errTmp = json.MarshalIndent(df, "", "    ")
+		} else {
+			dataWithHeader, errTmp = yaml.Marshal(df)
+		}
+
+		errTmp = ioutil.WriteFile(dst, dataWithHeader, 0644)
+
+		if errTmp != nil {
+			Logger.Error("%s", errTmp)
+			if err != nil {
+				err = fmt.Errorf("%v,%v", err, errTmp)
+			} else {
+				err = errTmp
+			}
+		}
+
+		switch source {
+		case "data", "playbook", "ai_data", "ai_playbook":
+			errTmp = ioutil.WriteFile(filePath, dataInfo, 0644)
+			if errTmp != nil {
+				Logger.Error("%s", errTmp)
+				if err != nil {
+					err = fmt.Errorf("%v,%v", err, errTmp)
+				} else {
+					err = errTmp
+				}
+			}
+
+		}
 	}
 
 	// 批量更新 product auth，避免并发竞态
@@ -2040,6 +2080,31 @@ func (df DataFile) GetResult(source, filePath, product string, respHeaderList []
 	}
 
 	return
+}
+
+// writeResultFile 将 df（含 loop 全部尝试的 test_result/failReason/response/request）写入历史文件与源文件。
+// 用于 loop 场景：每轮 GetResult 以 writeFile=false 只评估不落盘，循环结束后统一写一次。
+func (df DataFile) writeResultFile(dst, filePath, source string) {
+	var data []byte
+	var errTmp error
+	if strings.HasSuffix(filePath, ".json") {
+		data, errTmp = json.MarshalIndent(df, "", "    ")
+	} else {
+		data, errTmp = yaml.Marshal(df)
+	}
+	if errTmp != nil {
+		Logger.Error("%s", errTmp)
+		return
+	}
+	if errTmp = ioutil.WriteFile(dst, data, 0644); errTmp != nil {
+		Logger.Error("%s", errTmp)
+	}
+	switch source {
+	case "data", "playbook", "ai_data", "ai_playbook":
+		if errTmp = ioutil.WriteFile(filePath, data, 0644); errTmp != nil {
+			Logger.Error("%s", errTmp)
+		}
+	}
 }
 
 func GetDataByFileName(fileName, source string) (dbData SceneData, err error) {
