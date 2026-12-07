@@ -11,6 +11,9 @@
 - upload_sftp   连接SFTP服务器上传本地文件
 - upload_ftp    连接FTP服务器上传本地文件
 - loop      // 循环请求接口直到断言通过
+- create_mysql_table   // 连接 MySQL，按 body 值写的「类型[:备注[:约束]]」建表（IF NOT EXISTS），约束支持 auto/pk/unique
+- insert_mysql_data    // 连接 MySQL，把生成的 body 数据批量灌入表（追加，不清表）
+- truncate_mysql_table   // 连接 MySQL，清空表（TRUNCATE TABLE）
 
 ##### 使用示例：
 ```action:
@@ -44,7 +47,29 @@
   value: host:port:username:password:local_file:remote_path  // FTP上传本地文件；端口可空(默认21)，各字段支持{变量}占位符，remote_path为远端目录(不存在会自动创建)并自动拼本地文件名
 - type: loop
   value: 5:10    // 冒号前是间隔秒数，冒号后是循环次数，循环次数不写默认3次。每隔5秒请求一次接口，断言通过即退出循环，共最多循环10次；若最后一次断言仍失败则判失败。多轮请求的结果逐次追加到 test_result/failReason/response/request
+- type: create_mysql_table
+  value: 192.168.X.X:3306:userName:password:dbName:tableName   // host:port:账号:密码:库名:表名；端口可空(默认3306)，各字段支持{变量}占位符；按 body 值写的「类型[:备注[:约束]]」建表（不推测），约束 auto/pk/unique 可逗号组合
+- type: insert_mysql_data
+  value: 192.168.X.X:3306:userName:password:dbName:tableName   // 把生成的 body 数据批量灌入表（追加不清表）；需要先清后灌时，在其前编排 truncate_mysql_table
+- type: truncate_mysql_table
+  value: 192.168.X.X:3306:userName:password:dbName:tableName   // 清空表（TRUNCATE TABLE）
 ```
+
+##### create_mysql_table / insert_mysql_data 类型声明（不推测，分文件维护）
+- 建表列定义在数据定义处显式声明，**写在 `create_mysql_table` 动作所在文件的 body**：键=列名、值=`类型[:备注[:约束]]`。
+- 第 1 段类型（不区分大小写），第 2 段备注（生成 COMMENT），第 3 段约束（逗号组合 auto/pk/unique）：
+```single:
+  body:
+    id: int64::auto,pk            // BIGINT AUTO_INCREMENT PRIMARY KEY（自增主键）
+    order_no: string:订单号:pk     // VARCHAR(255) PRIMARY KEY COMMENT '订单号'（非自增主键）
+    username: string:用户名:unique // VARCHAR(255) UNIQUE COMMENT '用户名'（唯一键）
+    age: int:年龄                 // INT COMMENT '年龄'（仅备注）
+    amount: float64               // DOUBLE（兼容旧写法，仅类型）
+```
+- 约束语义：`auto`=自增（未指定键时默认补 UNIQUE）、`pk`=主键、`unique`=唯一键，三者独立可逗号组合（auto,pk=自增主键）。
+- 校验：auto 仅限整数类型；单表最多一个 auto、一个 pk；pk 与 unique 冲突；备注不能含冒号 `:`。
+- 支持类型名 string/int/int8/int16/int32/int64/uint*/float32/float64/bool/date/datetime/time/text/decimal/blob，也可写合法 MySQL 原始类型（如 VARCHAR(100)、DECIMAL(18,2)、INT UNSIGNED）。
+- 灌数据**另建一个数据文件**，`insert_mysql_data` 动作所在文件的 body 写真实数据，按字段名对应列（如 body: {name: 张三, age: 8, amount: 54.10}）。
 
 ##### 动作执行时机（trigger）
 - 每个 action 可定义 trigger 字段，取值 before / after / only：
@@ -57,6 +82,8 @@
 #### modify_file动作模板文件示例
 - [JSON类型](../../../upload/record_template.json)
 - [XML类型](../../../upload/record_template.xml)
+- [YAML类型](../../../upload/record_template.yml)
+
 - [TXT类型](../../../upload/record_template.txt)
 - [YAML类型](../../../upload/record_template.yml)
 

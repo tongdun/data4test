@@ -612,6 +612,7 @@ func (df DataFile) RunStandard(product, filePath, mode, source, dataContent stri
 	_ = df.RecordDataOrderByKey(bodys)          // 有依赖，同步执行记录动作：record_xxx
 	_ = df.ModifyFileWithData(lang, bodys)      // 有依赖，同步执行模板动作：modify_file
 	err = df.UploadFileAction(lang, depOutVars) // 有依赖，同步执行上传动作：upload_sftp/upload_ftp（失败则终止并返回错误）
+	err = df.ExecMysqlAction(lang, bodys, depOutVars) // 有依赖，同步执行 MySQL 动作：create_mysql_table/insert_mysql_data/truncate_mysql_table（失败则终止并返回错误）
 	_ = df.SetSleepActionByTrigger("before")    // 请求前 sleep
 	//Logger.Debug("执行请求")
 	if err != nil {

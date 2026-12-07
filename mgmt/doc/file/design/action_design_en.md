@@ -10,6 +10,9 @@
 - upload_sftp (Uploads a local file to an SFTP server)
 - upload_ftp (Uploads a local file to an FTP server)
 - loop (Retries the HTTP request until the assertion passes)
+- create_mysql_table (Connects to MySQL and creates a table using "type[:comment[:constraint]]" declared in the body; IF NOT EXISTS, not inferred; constraints: auto/pk/unique)
+- insert_mysql_data (Connects to MySQL and batch-inserts the generated body data into the table; appends, does not clear)
+- truncate_mysql_table (Connects to MySQL and clears the table via TRUNCATE TABLE)
 
 ##### Usage Examples:
 ```action:
@@ -43,7 +46,29 @@
   value: host:port:username:password:local_file:remote_path  // Uploads a local file via FTP; port optional (default 21); every field supports {var} placeholders; remote_path is the remote directory (auto-created if missing) and the local file name is appended automatically
 - type: loop
   value: 5:10    // Before the colon is the interval in seconds, after the colon is the number of attempts (defaults to 3). Request the interface every 5 seconds; exit as soon as the assertion passes; retry up to 10 times. If the last attempt still fails, the result is a failure. Results of each attempt are appended to test_result/failReason/response/request.
+- type: create_mysql_table
+  value: 192.168.X.X:3306:userName:password:dbName:tableName   // host:port:username:password:dbname:tablename; port optional (default 3306); every field supports {var} placeholders; column "type[:comment[:constraint]]" comes from the body (not inferred), constraints auto/pk/unique combinable
+- type: insert_mysql_data
+  value: 192.168.X.X:3306:userName:password:dbName:tableName   // batch-inserts the generated body data into the table (appends, does not clear); to clear first, place truncate_mysql_table before it
+- type: truncate_mysql_table
+  value: 192.168.X.X:3306:userName:password:dbName:tableName   // clears the table (TRUNCATE TABLE)
 ```
+
+##### create_mysql_table / insert_mysql_data Type Declaration (not inferred; separate files)
+- Table column definitions are declared explicitly in the data definition: in the **body of the file carrying the `create_mysql_table` action**, key = column, value = `type[:comment[:constraint]]`.
+- Segment 1 type (case-insensitive), segment 2 comment (emits COMMENT), segment 3 constraint (comma-combined auto/pk/unique):
+```single:
+  body:
+    id: int64::auto,pk            // BIGINT AUTO_INCREMENT PRIMARY KEY
+    order_no: string:order_no:pk  // VARCHAR(255) PRIMARY KEY COMMENT 'order_no'
+    username: string:username:unique // VARCHAR(255) UNIQUE COMMENT 'username'
+    age: int:age                  // INT COMMENT 'age'
+    amount: float64               // DOUBLE (type only, backward compatible)
+```
+- Constraint semantics: auto = AUTO_INCREMENT (defaults to UNIQUE when no key set), pk = PRIMARY KEY, unique = UNIQUE; independent and combinable (auto,pk = auto-increment primary key).
+- Validation: auto only for integer types; at most one auto and one pk per table; pk and unique conflict; comment cannot contain a colon `:`.
+- Supported type names: string/int/int8/int16/int32/int64/uint*/float32/float64/bool/date/datetime/time/text/decimal/blob, as well as valid raw MySQL types (e.g. VARCHAR(100), DECIMAL(18,2), INT UNSIGNED).
+- insert_mysql_data is maintained in a **separate data file**: its body holds real data, keyed by field name (e.g. body: {name: 张三, age: 8, amount: 54.10}).
 
 ##### Action Execution Timing (trigger)
 - Each action can define a `trigger` field with values `before` / `after` / `only`:

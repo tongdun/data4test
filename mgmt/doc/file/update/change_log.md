@@ -1,6 +1,8 @@
 #### 2026年12月7日
 1、[Bug] 修复数据文件动作组件 action.vue 列定义损坏（残留无效字符）导致前端编译失败
 2、[Feature] 数据文件动作类型下拉补全后端支持的动作：新增 create_xls、change_output、upload_sftp、upload_ftp
+3、[Feature] 数据文件动作新增 MySQL 动作：create_mysql_table（按 body 值写的类型名建表，不推测）、insert_mysql_data（批量灌入数据，追加不清表）、truncate_mysql_table（TRUNCATE 清表），建表与灌数据分文件维护，连接信息在动作 value 内联并支持 {变量} 占位符
+4、[Feature] create_mysql_table 建表列定义扩展为「类型[:备注[:约束]]」：支持列备注 COMMENT 与约束 auto(自增)/pk(主键)/unique(唯一键)，三者独立可逗号组合；并加 auto 限整型、单表唯一 auto/pk、pk 与 unique 冲突等校验
 
 #### 2026年12月4日
 1、[Feature] 数据文件动作新增 loop 循环动作：每隔 N 秒重复请求接口并断言，断言通过即退出，耗尽次数后最后一次仍失败则判失败，多轮结果逐次追加留存
