@@ -37,6 +37,18 @@ func orchestrationStatusText(value string) string {
 	}
 }
 
+// orchestrationPhaseText 编排状态文案：人工维护的编排进度
+func orchestrationPhaseText(value string) string {
+	switch value {
+	case biz.OrchestrationPhaseCompleted:
+		return biz.T("task_orchestration.phase_completed")
+	case biz.OrchestrationPhaseValidated:
+		return biz.T("task_orchestration.phase_validated")
+	default:
+		return biz.T("task_orchestration.phase_orchestrating")
+	}
+}
+
 func orchestrationActionAllowed(ctx *context.Context, path, method string) bool {
 	user := auth.Auth(ctx)
 	if user.Id == 0 {
@@ -51,6 +63,12 @@ func GetTaskOrchestrationTable(ctx *context.Context) table.Table {
 	products := biz.GetProducts()
 	userName := auth.Auth(ctx).Name
 	dataLocale := biz.GetDataLocale(ctx.Cookie("data_locale"), biz.GetLocale())
+	// 编排状态为人工维护的编排进度，与执行状态（orchestration_status）相互独立
+	phaseOptions := types.FieldOptions{
+		{Value: biz.OrchestrationPhaseOrchestrating, Text: biz.T("task_orchestration.phase_orchestrating")},
+		{Value: biz.OrchestrationPhaseCompleted, Text: biz.T("task_orchestration.phase_completed")},
+		{Value: biz.OrchestrationPhaseValidated, Text: biz.T("task_orchestration.phase_validated")},
+	}
 
 	// 筛选区域默认展开展示（不使用 HideFilterArea 折叠）
 	info := orchestration.GetInfo()
@@ -72,7 +90,7 @@ func GetTaskOrchestrationTable(ctx *context.Context) table.Table {
 		FieldDisplay(func(model types.FieldModel) interface{} {
 			return biz.GetOrchestrationDisplayProducts(model.ID, model.Value, biz.GetOrchestrationTaskListById(model.ID))
 		}).FieldWidth(200)
-	info.AddField(biz.T("common.task_status"), "orchestration_status", db.Enum).
+	info.AddField(biz.T("common.execution_status"), "orchestration_status", db.Enum).
 		FieldDisplay(func(model types.FieldModel) interface{} {
 			return orchestrationStatusText(model.Value)
 		}).FieldFilterable(types.FilterType{FormType: form.Select}).FieldFilterOptions(types.FieldOptions{
@@ -80,6 +98,11 @@ func GetTaskOrchestrationTable(ctx *context.Context) table.Table {
 		{Value: biz.OrchestrationStatusFinished, Text: biz.T("common.finished")},
 		{Value: biz.OrchestrationStatusNotStarted, Text: biz.T("common.not_started")},
 	}).FieldWidth(110)
+	info.AddField(biz.T("task_orchestration.orchestration_phase"), "orchestration_phase", db.Enum).
+		FieldDisplay(func(model types.FieldModel) interface{} {
+			return orchestrationPhaseText(model.Value)
+		}).FieldFilterable(types.FilterType{FormType: form.Select}).
+		FieldFilterOptions(phaseOptions).FieldWidth(110)
 	info.AddField(biz.T("task_orchestration.last_at"), "last_at", db.Timestamp).FieldWidth(140).FieldSortable()
 	info.AddField(biz.T("common.remark"), "remark", db.Longtext).
 		FieldFilterable(types.FilterType{Operator: types.FilterOperatorLike}).
@@ -229,6 +252,11 @@ func GetTaskOrchestrationTable(ctx *context.Context) table.Table {
 		}
 		return template.HTMLEscapeString(strings.Join(values, ","))
 	}
+	// 新建默认「编排中」；校验失败重渲染时保留已提交的选择
+	phaseDefault := biz.OrchestrationPhaseOrchestrating
+	if posted := postedFormValue("orchestration_phase"); posted != "" {
+		phaseDefault = posted
+	}
 	formList.AddField(biz.T("common.id"), "id", db.Int, form.Default).FieldDisableWhenCreate()
 	formList.AddField(biz.T("task_orchestration.orchestration_name"), "orchestration_name", db.Varchar, form.Text).
 		FieldDefault(postedFormValue("orchestration_name"))
@@ -238,9 +266,11 @@ func GetTaskOrchestrationTable(ctx *context.Context) table.Table {
 		FieldMust()
 	formList.AddField(biz.T("task_orchestration.product_list"), "product_list", db.Varchar, form.Select).
 		FieldDefault(postedFormValue("product_list")).FieldOptions(products)
+	formList.AddField(biz.T("task_orchestration.orchestration_phase"), "orchestration_phase", db.Enum, form.SelectSingle).
+		FieldDefault(phaseDefault).FieldOptions(phaseOptions)
 	formList.AddField(biz.T("common.remark"), "remark", db.Longtext, form.TextArea).
 		FieldDefault(postedFormValue("remark"))
-	formList.AddField(biz.T("common.task_status"), "orchestration_status", db.Enum, form.Text).
+	formList.AddField(biz.T("common.execution_status"), "orchestration_status", db.Enum, form.Text).
 		FieldHide().FieldDefault(biz.OrchestrationStatusNotStarted).FieldDisableWhenCreate().FieldDisableWhenUpdate()
 	formList.AddField(biz.T("task_orchestration.last_at"), "last_at", db.Timestamp, form.Datetime).
 		FieldHide().FieldDisableWhenCreate().FieldDisableWhenUpdate()
@@ -261,6 +291,14 @@ func GetTaskOrchestrationTable(ctx *context.Context) table.Table {
 		}
 		if productList, ok := values["product_list"]; ok && len(productList) > 0 {
 			values["product_list"] = []string{biz.NormalizeProductList(productList[0])}
+		}
+		// 新建时兜底「编排状态」，避免非页面提交缺失该字段写入非法值
+		if len(strings.TrimSpace(values.Get("id"))) == 0 {
+			switch strings.TrimSpace(values.Get("orchestration_phase")) {
+			case biz.OrchestrationPhaseOrchestrating, biz.OrchestrationPhaseCompleted, biz.OrchestrationPhaseValidated:
+			default:
+				values["orchestration_phase"] = []string{biz.OrchestrationPhaseOrchestrating}
+			}
 		}
 		return values
 	})
@@ -289,9 +327,13 @@ func GetTaskOrchestrationTable(ctx *context.Context) table.Table {
 				biz.BuildOrchestrationRecentReportsHTML(model.ID, 10))
 		})
 	detail.AddField(biz.T("task_orchestration.product_list"), "product_list", db.Varchar)
-	detail.AddField(biz.T("common.task_status"), "orchestration_status", db.Enum).
+	detail.AddField(biz.T("common.execution_status"), "orchestration_status", db.Enum).
 		FieldDisplay(func(model types.FieldModel) interface{} {
 			return orchestrationStatusText(model.Value)
+		})
+	detail.AddField(biz.T("task_orchestration.orchestration_phase"), "orchestration_phase", db.Enum).
+		FieldDisplay(func(model types.FieldModel) interface{} {
+			return orchestrationPhaseText(model.Value)
 		})
 	detail.AddField(biz.T("common.remark"), "remark", db.Longtext)
 	detail.AddField(biz.T("task_orchestration.last_at"), "last_at", db.Timestamp)
@@ -306,7 +348,8 @@ func GetTaskOrchestrationTable(ctx *context.Context) table.Table {
 // orchestrationSortFields 列表排序字段白名单，避免 __sort 参数直接拼进 SQL
 var orchestrationSortFields = map[string]bool{
 	"id": true, "orchestration_name": true, "product_list": true, "orchestration_status": true,
-	"last_at": true, "user_name": true, "created_at": true, "updated_at": true,
+	"orchestration_phase": true,
+	"last_at":             true, "user_name": true, "created_at": true, "updated_at": true,
 }
 
 // orchestrationFilteredQuery 按列表筛选项构建查询，口径与 GoAdmin 原生筛选一致（模糊/等值/时间范围/软删除）
@@ -316,6 +359,7 @@ func orchestrationFilteredQuery(params parameter.Parameters) *gorm.DB {
 	q = applyOrchestrationLikeFilter(q, params, "orchestration_name")
 	// 任务状态为多选筛选：多值走 in (...)，与 GoAdmin 原生筛选口径一致
 	q = applyOrchestrationEqualFilter(q, params, "orchestration_status")
+	q = applyOrchestrationEqualFilter(q, params, "orchestration_phase")
 	q = applyOrchestrationLikeFilter(q, params, "user_name")
 	q = applyOrchestrationLikeFilter(q, params, "remark")
 	if v := strings.TrimSpace(params.GetFilterFieldValueStart("created_at")); v != "" {
@@ -402,6 +446,7 @@ func orchestrationRowData(row biz.DbTaskOrchestration) map[string]interface{} {
 		"task_list":            row.TaskList,
 		"product_list":         row.ProductList,
 		"orchestration_status": row.OrchestrationStatus,
+		"orchestration_phase":  row.OrchestrationPhase,
 		"last_at":              row.LastAt,
 		"remark":               row.Remark,
 		"user_name":            row.UserName,

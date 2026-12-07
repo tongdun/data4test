@@ -36,18 +36,19 @@ func setupOrchestrationTableDB(t *testing.T) {
 		"CREATE TABLE product (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, updated_at TEXT)",
 		"CREATE TABLE schedule (id INTEGER PRIMARY KEY AUTOINCREMENT, task_name TEXT, product_list TEXT, deleted_at TEXT)",
 		"CREATE TABLE task_orchestration (id INTEGER PRIMARY KEY AUTOINCREMENT, orchestration_name TEXT, task_list TEXT, " +
-			"product_list TEXT, orchestration_status TEXT, last_at TEXT, remark TEXT, user_name TEXT, " +
+			"product_list TEXT, orchestration_status TEXT, orchestration_phase TEXT, last_at TEXT, remark TEXT, user_name TEXT, " +
 			"created_at TEXT, updated_at TEXT, deleted_at TEXT)",
 		"INSERT INTO schedule (task_name, product_list) VALUES ('T1','" + tmpProductEnv + "')",
 		"INSERT INTO schedule (task_name, product_list) VALUES ('T2','" + tmpProductEn + "')",
 		"INSERT INTO schedule (task_name, product_list) VALUES ('T4','" + tmpProductOther + "')",
 		// 1 未配置产品，任务产品命中；2 编排级产品命中；3 任务产品不命中；4 任务缺失；5 多任务并集命中
-		// 状态分别为 running/finished/stopped/not_started/running，用于覆盖任务状态多选筛选
-		"INSERT INTO task_orchestration (orchestration_name, task_list, product_list, orchestration_status, user_name, created_at) VALUES ('步骤产品命中','T1','','running','u1','2026-11-01 10:00:00')",
-		"INSERT INTO task_orchestration (orchestration_name, task_list, product_list, orchestration_status, user_name, created_at) VALUES ('编排产品命中','T2','" + tmpProductEnv + "," + tmpProductEn + "','finished','u1','2026-11-02 10:00:00')",
-		"INSERT INTO task_orchestration (orchestration_name, task_list, product_list, orchestration_status, user_name, created_at) VALUES ('不命中','T2','','stopped','u2','2026-11-03 10:00:00')",
-		"INSERT INTO task_orchestration (orchestration_name, task_list, product_list, orchestration_status, user_name, created_at) VALUES ('任务缺失','T3','','not_started','u2','2026-11-04 10:00:00')",
-		"INSERT INTO task_orchestration (orchestration_name, task_list, product_list, orchestration_status, user_name, created_at) VALUES ('多任务并集','T1\nT2','','running','u3','2026-11-05 10:00:00')",
+		// 状态分别为 running/finished/stopped/not_started/running，用于覆盖执行状态多选筛选
+		// 编排状态依次为 orchestrating/completed/validated/orchestrating/completed，用于覆盖编排状态筛选
+		"INSERT INTO task_orchestration (orchestration_name, task_list, product_list, orchestration_status, orchestration_phase, user_name, created_at) VALUES ('步骤产品命中','T1','','running','orchestrating','u1','2026-11-01 10:00:00')",
+		"INSERT INTO task_orchestration (orchestration_name, task_list, product_list, orchestration_status, orchestration_phase, user_name, created_at) VALUES ('编排产品命中','T2','" + tmpProductEnv + "," + tmpProductEn + "','finished','completed','u1','2026-11-02 10:00:00')",
+		"INSERT INTO task_orchestration (orchestration_name, task_list, product_list, orchestration_status, orchestration_phase, user_name, created_at) VALUES ('不命中','T2','','stopped','validated','u2','2026-11-03 10:00:00')",
+		"INSERT INTO task_orchestration (orchestration_name, task_list, product_list, orchestration_status, orchestration_phase, user_name, created_at) VALUES ('任务缺失','T3','','not_started','orchestrating','u2','2026-11-04 10:00:00')",
+		"INSERT INTO task_orchestration (orchestration_name, task_list, product_list, orchestration_status, orchestration_phase, user_name, created_at) VALUES ('多任务并集','T1\nT2','','running','completed','u3','2026-11-05 10:00:00')",
 	}
 	for _, stmt := range stmts {
 		if err := db.Exec(stmt).Error; err != nil {
@@ -106,7 +107,7 @@ func TestTaskOrchestrationListKeepsNativeFilterQuery(t *testing.T) {
 			filterable[field.Field] = true
 		}
 	}
-	for _, field := range []string{"orchestration_name", "product_list", "orchestration_status", "user_name", "created_at"} {
+	for _, field := range []string{"orchestration_name", "product_list", "orchestration_status", "orchestration_phase", "user_name", "created_at"} {
 		if !filterable[field] {
 			t.Errorf("字段 %s 应支持筛选", field)
 		}
@@ -191,6 +192,42 @@ func TestOrchestrationStatusFilterSupportsMultipleValues(t *testing.T) {
 	}
 }
 
+// 编排状态为人工维护的筛选：单值/多值均按 orchestration_phase 精确匹配，且与执行状态筛选互不影响
+func TestOrchestrationPhaseFilter(t *testing.T) {
+	setupOrchestrationTableDB(t)
+	info := orchestrationTableInfo(t)
+
+	data, total := info.GetDataFn(listParams(map[string][]string{
+		"orchestration_phase": {"validated"},
+	}, 1, 10))
+	if total != 1 || len(data) != 1 || listedIDs(data)[0] != 3 {
+		t.Fatalf("编排状态 validated 应命中 id=3，实际 total=%d ids=%v", total, listedIDs(data))
+	}
+
+	data, total = info.GetDataFn(listParams(map[string][]string{
+		"orchestration_phase": {"orchestrating", "completed"},
+	}, 1, 10))
+	want := []int64{1, 2, 4, 5}
+	got := listedIDs(data)
+	if total != len(want) || len(got) != len(want) {
+		t.Fatalf("编排状态多选应返回 %d 条，实际 total=%d ids=%v", len(want), total, got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("编排状态多选 id 不匹配，want %v got %v", want, got)
+		}
+	}
+
+	// 编排状态与执行状态叠加：执行状态 running 命中 1/5，编排状态 completed 命中 2/5
+	data, total = info.GetDataFn(listParams(map[string][]string{
+		"orchestration_status": {"running"},
+		"orchestration_phase":  {"completed"},
+	}, 1, 10))
+	if total != 1 || len(data) != 1 || listedIDs(data)[0] != 5 {
+		t.Fatalf("编排状态+执行状态筛选应命中 id=5，实际 total=%d ids=%v", total, listedIDs(data))
+	}
+}
+
 // 产品配置筛选与其他筛选、分页、排序可叠加
 func TestOrchestrationFiltersCombineWithProductFilter(t *testing.T) {
 	setupOrchestrationTableDB(t)
@@ -245,6 +282,9 @@ func TestOrchestrationDataFnHonorsPrimaryKey(t *testing.T) {
 	}
 	if got := data[0]["task_list"]; got != "T2" {
 		t.Errorf("task_list 应为 T2，实际 %v", got)
+	}
+	if got := data[0]["orchestration_phase"]; got != "completed" {
+		t.Errorf("orchestration_phase 应为 completed，实际 %v", got)
 	}
 
 	// 无主键的列表查询行为不变

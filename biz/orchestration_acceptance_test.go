@@ -291,6 +291,11 @@ func TestAC17I18nAndPermissionSeeds(t *testing.T) {
 		}
 	}
 
+	// 编排列表新增的通用文案（执行状态）同样要求中英对齐
+	if !zh["common.execution_status"] || !en["common.execution_status"] {
+		t.Fatal("common.execution_status 缺少中文或英文译文")
+	}
+
 	raw, err := os.ReadFile("mgmt/sql/update.sql")
 	if err != nil {
 		t.Fatal(err)

@@ -566,3 +566,7 @@ INSERT IGNORE INTO `goadmin_role_permissions` (`role_id`,`permission_id`,`create
 
 INSERT IGNORE INTO `goadmin_role_menu` (`role_id`,`menu_id`,`created_at`,`updated_at`) VALUES
 (1,2766,NOW(),NOW());
+
+# 2026年12月4日 任务编排新增编排状态（人工维护：编排中/编排完成/验证通过）
+alter table task_orchestration
+    add column `orchestration_phase` enum('orchestrating','completed','validated') NOT NULL DEFAULT 'orchestrating' COMMENT '编排状态：编排中/编排完成/验证通过' after `orchestration_status`;

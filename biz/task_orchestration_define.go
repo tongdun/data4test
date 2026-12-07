@@ -8,6 +8,7 @@ type TaskOrchestration struct {
 	TaskList            string `gorm:"column:task_list" json:"task_list" yaml:"task_list"`
 	ProductList         string `gorm:"column:product_list" json:"product_list" yaml:"product_list"`
 	OrchestrationStatus string `gorm:"column:orchestration_status" json:"orchestration_status" yaml:"orchestration_status"`
+	OrchestrationPhase  string `gorm:"column:orchestration_phase" json:"orchestration_phase" yaml:"orchestration_phase"`
 	Remark              string `gorm:"column:remark" json:"remark" yaml:"remark"`
 	LastAt              string `gorm:"column:last_at" json:"last_at" yaml:"last_at"`
 	UserName            string `gorm:"column:user_name" json:"user_name" yaml:"user_name"`
@@ -27,6 +28,11 @@ const (
 	OrchestrationStatusRunning    = "running"
 	OrchestrationStatusFinished   = "finished"
 	OrchestrationStatusStopped    = "stopped"
+
+	// 编排状态：人工维护的编排进度，与执行状态（orchestration_status）相互独立
+	OrchestrationPhaseOrchestrating = "orchestrating"
+	OrchestrationPhaseCompleted     = "completed"
+	OrchestrationPhaseValidated     = "validated"
 
 	OrchestrationStepSuccess = "success"
 	OrchestrationStepFail    = "fail"
