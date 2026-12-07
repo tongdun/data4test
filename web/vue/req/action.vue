@@ -18,7 +18,7 @@ export default class ActionList extends Vue {
   @Prop() actionListData: Req.ActionListModel[]
 
   actionTableData: any[] = []
-  actionType: string[] = ["sleep", "loop", "change_output", "create_csv", "create_excel", "create_xls", "create_xlsx", "create_txt", "record_csv", "record_xls", "record_excel", "record_xlsx", "record_txt", "modify_file", "create_hive_table_sql", "upload_sftp", "upload_ftp"]
+  actionType: string[] = ["sleep", "loop", "change_output", "create_csv", "create_excel", "create_xls", "create_xlsx", "create_txt", "record_csv", "record_xls", "record_excel", "record_xlsx", "record_txt", "modify_file", "create_hive_table_sql", "create_mysql_table", "insert_mysql_data", "truncate_mysql_table", "upload_sftp", "upload_ftp"]
 
   actionTableColumns: any[] = [
     {
