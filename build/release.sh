@@ -356,7 +356,7 @@ build_web() {
   rm -rf "$WEB_DIR"/mgmt/i18n/i18n_data/*               || true
   rm -rf "$WEB_DIR"/mgmt/i18n/i18n_playbook/*           || true
   rm -rf "$WEB_DIR"/mgmt/i18n/i18n_task/*               || true
-  rm -rf "$WEB_DIR"/mgmt/i18n_snap/*                    || true
+  rm -rf "$WEB_DIR"/mgmt/i18n/i18n_snap/*               || true
   rm -rf "$WEB_DIR"/mgmt/knowledge/*                    || true
   rm -rf "$WEB_DIR"/mgmt/upload/*                       || true
   rm -rf "$WEB_DIR"/mgmt/data/*                         || true

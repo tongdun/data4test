@@ -93,15 +93,15 @@ func writeTranslateYaml(path string, v interface{}) error {
 	return ioutil.WriteFile(path, bytes, 0644)
 }
 
-// caseSnapDir 返回用例翻译源内容快照目录（位于 i18n/ 之外，避免被 loader 扫描误读）
+// caseSnapDir 返回用例翻译源内容快照目录（位于 i18n/i18n_snap 下，名字独立于实体目录，不会被 loader 扫描误读）
 // 每个模块一个 zh-CN.yaml，记录「上次翻译时的源内容」，用于差异化比较（当前源 vs 快照）
 func caseSnapDir() string {
-	return fmt.Sprintf("%s/i18n_snap/i18n_case", BASEPATH)
+	return fmt.Sprintf("%s/i18n/i18n_snap/i18n_case", BASEPATH)
 }
 
 // entitySnapDir 返回实体（任务/场景/数据）翻译源内容快照目录，结构与 i18n/ 下实体目录镜像
 func entitySnapDir(name string) string {
-	return fmt.Sprintf("%s/i18n_snap/%s", BASEPATH, name)
+	return fmt.Sprintf("%s/i18n/i18n_snap/%s", BASEPATH, name)
 }
 
 // readCaseModuleYaml 读用例模块 yaml（map[用例编号]map[字段]值），文件不存在返回空 map
