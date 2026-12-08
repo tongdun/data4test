@@ -55,16 +55,17 @@
   value: 192.168.X.X:3306:userName:password:dbName:tableName   // 清空表（TRUNCATE TABLE）
 ```
 
-##### create_mysql_table / insert_mysql_data 类型声明（不推测，分文件维护）
+##### create_mysql_table / insert_mysql_data 类型声明（不推测，分文件维护）  
 - 建表列定义在数据定义处显式声明，**写在 `create_mysql_table` 动作所在文件的 body**：键=列名、值=`类型[:备注[:约束]]`。
 - 第 1 段类型（不区分大小写），第 2 段备注（生成 COMMENT），第 3 段约束（逗号组合 auto/pk/unique）：
-```single:
+```
+single:
   body:
     id: int64::auto,pk            // BIGINT AUTO_INCREMENT PRIMARY KEY（自增主键）
     order_no: string:订单号:pk     // VARCHAR(255) PRIMARY KEY COMMENT '订单号'（非自增主键）
     username: string:用户名:unique // VARCHAR(255) UNIQUE COMMENT '用户名'（唯一键）
     age: int:年龄                 // INT COMMENT '年龄'（仅备注）
-    amount: float64               // DOUBLE（兼容旧写法，仅类型）
+    amount: float64               // DOUBLE（仅类型）
 ```
 - 约束语义：`auto`=自增（未指定键时默认补 UNIQUE）、`pk`=主键、`unique`=唯一键，三者独立可逗号组合（auto,pk=自增主键）。
 - 校验：auto 仅限整数类型；单表最多一个 auto、一个 pk；pk 与 unique 冲突；备注不能含冒号 `:`。
@@ -83,7 +84,6 @@
 - [JSON类型](../../../upload/record_template.json)
 - [XML类型](../../../upload/record_template.xml)
 - [YAML类型](../../../upload/record_template.yml)
-
 - [TXT类型](../../../upload/record_template.txt)
 - [YAML类型](../../../upload/record_template.yml)
 

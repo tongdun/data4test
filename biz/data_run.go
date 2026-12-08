@@ -511,6 +511,8 @@ func (df DataFile) RunStandard(product, filePath, mode, source, dataContent stri
 	header, err := df.GetHeader(envConfig)
 	df.Single.Header = header
 	if err != nil {
+		result = "fail"
+		dst = df.writeFailResult(filePath, source, err)
 		urlStr, headerStr, requestStr, responseStr, outputStr, _ = df.GetResponseStr()
 		return
 	}
@@ -557,6 +559,8 @@ func (df DataFile) RunStandard(product, filePath, mode, source, dataContent stri
 		if errTmp != nil {
 			Logger.Error("%v", errTmp)
 			err = errTmp
+			result = "fail"
+			dst = df.writeFailResult(filePath, source, err)
 			urlStr, headerStr, requestStr, responseStr, outputStr, _ = df.GetResponseStr()
 			return
 		}
@@ -568,6 +572,8 @@ func (df DataFile) RunStandard(product, filePath, mode, source, dataContent stri
 		if errTmp != nil {
 			Logger.Debug("afterContent:\n%s", contentStr)
 			err = errTmp
+			result = "fail"
+			dst = df.writeFailResult(filePath, source, err)
 			urlStr, headerStr, requestStr, responseStr, outputStr, _ = df.GetResponseStr()
 			return
 		}
@@ -581,6 +587,8 @@ func (df DataFile) RunStandard(product, filePath, mode, source, dataContent stri
 			Logger.Debug("\nafterContent: %s", contentStr)
 			Logger.Error("%v", errTmp)
 			err = errTmp
+			result = "fail"
+			dst = df.writeFailResult(filePath, source, err)
 			urlStr, headerStr, requestStr, responseStr, outputStr, _ = df.GetResponseStr()
 			return
 		}
@@ -591,6 +599,8 @@ func (df DataFile) RunStandard(product, filePath, mode, source, dataContent stri
 			Logger.Debug("fileName: %s", path.Base(filePath))
 			Logger.Error("%v", errTmp)
 			err = errTmp
+			result = "fail"
+			dst = df.writeFailResult(filePath, source, err)
 			urlStr, headerStr, requestStr, responseStr, outputStr, _ = df.GetResponseStr()
 			return
 		}
@@ -612,11 +622,15 @@ func (df DataFile) RunStandard(product, filePath, mode, source, dataContent stri
 	_ = df.RecordDataOrderByKey(bodys)          // 有依赖，同步执行记录动作：record_xxx
 	_ = df.ModifyFileWithData(lang, bodys)      // 有依赖，同步执行模板动作：modify_file
 	err = df.UploadFileAction(lang, depOutVars) // 有依赖，同步执行上传动作：upload_sftp/upload_ftp（失败则终止并返回错误）
-	err = df.ExecMysqlAction(lang, bodys, depOutVars) // 有依赖，同步执行 MySQL 动作：create_mysql_table/insert_mysql_data/truncate_mysql_table（失败则终止并返回错误）
-	_ = df.SetSleepActionByTrigger("before")    // 请求前 sleep
+	if err == nil {
+		err = df.ExecMysqlAction(lang, bodys, depOutVars) // 有依赖，同步执行 MySQL 动作：create_mysql_table/insert_mysql_data/truncate_mysql_table（失败则终止并返回错误）
+	}
+	_ = df.SetSleepActionByTrigger("before") // 请求前 sleep
 	//Logger.Debug("执行请求")
 	if err != nil {
 		Logger.Error("%s", err)
+		result = "fail"
+		dst = df.writeFailResult(filePath, source, err)
 		urlStr, headerStr, requestStr, responseStr, outputStr, _ = df.GetResponseStr()
 		return
 	}
@@ -2106,6 +2120,16 @@ func (df DataFile) writeResultFile(dst, filePath, source string) {
 			Logger.Error("%s", errTmp)
 		}
 	}
+}
+
+// writeFailResult 失败提前返回路径（动作失败/配置解析错误）写带时间戳的历史结果文件并返回历史路径 dst。
+// 保证 data_file_list 与 scene_data_test_history 一一对应，任务报告才能正确识别为「失败」而非「未执行」。
+func (df DataFile) writeFailResult(filePath, source string, errIn error) (dst string) {
+	df.TestResult = []string{"fail"}
+	df.FailReason = []string{fmt.Sprintf("%s", errIn)}
+	dst, _ = GetResultFilePath(filePath)
+	df.writeResultFile(dst, filePath, source)
+	return
 }
 
 func GetDataByFileName(fileName, source string) (dbData SceneData, err error) {
