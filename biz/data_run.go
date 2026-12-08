@@ -651,7 +651,9 @@ func (df DataFile) RunStandard(product, filePath, mode, source, dataContent stri
 		respHeaderList, resList, errs = nil, nil, nil
 		df.Request, df.Response = nil, nil
 		df.TestResult, df.FailReason = nil, nil
-		Logger.Info(T("info.loop_attempt"), attempt, loopCount)
+		if loopCount > 1 {
+			Logger.Info(T("info.loop_attempt"), attempt, loopCount)
+		}
 
 		if !isOnly {
 			tag := 0
