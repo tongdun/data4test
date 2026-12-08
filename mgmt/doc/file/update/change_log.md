@@ -2,6 +2,7 @@
 1、[Optimize] i18n 翻译快照目录统一归入 i18n/ 下：mgmt/i18n_snap/ 迁移为 mgmt/i18n/i18n_snap/，同步更新 caseSnapDir/entitySnapDir 快照路径与发布脚本清理路径
 2、[Bug] 修复数据文件动作失败（SFTP/FTP 上传、MySQL 动作）或配置解析错误时任务报告误标为「未执行」：RunStandard 提前返回进行同步修复
 3、[Optimize] 任务执行日志降噪并修复日志时间戳毫秒错误：无 loop 动作的数据文件不再打印「loop 第 1/1 次请求」；TimeFormat 的 .001 非法布局改为 .000，时间戳毫秒位显示真实毫秒
+4、[Bug] 修复用例导出成功提示硬编码中文导致英文界面仍显示中文：AI 用例导出 XMind、用例定义导出 XMind/Excel、用例统计导出 Excel 四处路由统一改用 i18n key testcase.export_case_success
 
 #### 2026年12月7日
 1、[Bug] 修复数据文件动作组件 action.vue 列定义损坏（残留无效字符）导致前端编译失败

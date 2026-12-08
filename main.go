@@ -1139,7 +1139,7 @@ func startServer() {
 
 		hostIp := c.Request.Host
 		downloadUrl := fmt.Sprintf("http://%s/admin/fm/case/download?path=/%s", hostIp, fileName)
-		status = fmt.Sprintf("导出成功\n请复制下述链接下载:\n%s", downloadUrl)
+		status = fmt.Sprintf(biz.T("testcase.export_case_success"), downloadUrl)
 		c.JSON(http.StatusOK, map[string]interface{}{
 			"code": 200,
 			"msg":  status,
@@ -1196,7 +1196,7 @@ func startServer() {
 
 		hostIp := c.Request.Host
 		downloadUrl := fmt.Sprintf("http://%s/admin/fm/case/download?path=/%s", hostIp, fileName)
-		status = fmt.Sprintf("导出成功\n请复制下述链接下载:\n%s", downloadUrl)
+		status = fmt.Sprintf(biz.T("testcase.export_case_success"), downloadUrl)
 		c.JSON(http.StatusOK, map[string]interface{}{
 			"code": 200,
 			"msg":  status,
@@ -1243,7 +1243,7 @@ func startServer() {
 
 		hostIp := c.Request.Host
 		downloadUrl := fmt.Sprintf("http://%s/admin/fm/case/download?path=/%s", hostIp, fileName)
-		status = fmt.Sprintf("导出成功\n请复制下述链接下载:\n%s", downloadUrl)
+		status = fmt.Sprintf(biz.T("testcase.export_case_success"), downloadUrl)
 		c.JSON(http.StatusOK, map[string]interface{}{"code": 200, "msg": status, "data": map[string]string{}})
 		return
 	})
@@ -1285,7 +1285,7 @@ func startServer() {
 
 		hostIp := c.Request.Host
 		downloadUrl := fmt.Sprintf("http://%s/admin/fm/case/download?path=/%s", hostIp, fileName)
-		status = fmt.Sprintf("导出成功\n请复制下述链接下载:\n%s", downloadUrl)
+		status = fmt.Sprintf(biz.T("testcase.export_case_success"), downloadUrl)
 		c.JSON(http.StatusOK, map[string]interface{}{"code": 200, "msg": status, "data": map[string]string{}})
 		return
 	})
