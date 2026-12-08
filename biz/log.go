@@ -29,7 +29,7 @@ func init() {
 				Level: logLevel,
 				Formatter: &logging.MessageFormatter{
 					Format:     `{{.Color}}{{.Time}} {{.LevelString | printf "%4s"}} {{.ShortFileName}}:{{.Line}} {{.ColorClear}} {{.Message}}`,
-					TimeFormat: "2006-01-02T15:04:05.001+0800",
+					TimeFormat: "2006-01-02T15:04:05.000+0800",
 				},
 				Destination: os.Stdout,
 			},
@@ -37,7 +37,7 @@ func init() {
 				Level: logLevel,
 				Formatter: &logging.MessageFormatter{
 					Format:     `{{.Color}}{{.Time}} {{.LevelString | printf "%4s"}} {{.ShortFileName}}:{{.Line}} {{.ColorClear}} {{.Message}}`,
-					TimeFormat: "2006-01-02T15:04:05.001+0800",
+					TimeFormat: "2006-01-02T15:04:05.000+0800",
 				},
 				Destination: errorLogFile,
 			},
@@ -50,7 +50,7 @@ func init() {
 				Level: logLevel,
 				Formatter: &logging.MessageFormatter{
 					Format:     `{{.Color}}{{.Time}} {{.LevelString | printf "%4s"}} {{.ShortFileName}}:{{.Line}} {{.ColorClear}} {{.Message}}`,
-					TimeFormat: "2006-01-02T15:04:05.001+0800",
+					TimeFormat: "2006-01-02T15:04:05.000+0800",
 				},
 				Destination: os.Stdout,
 			},
@@ -58,7 +58,7 @@ func init() {
 				Level: logLevel,
 				Formatter: &logging.MessageFormatter{
 					Format:     `{{.Color}}{{.Time}} {{.LevelString | printf "%4s"}} {{.ShortFileName}}:{{.Line}} {{.ColorClear}} {{.Message}}`,
-					TimeFormat: "2006-01-02T15:04:05.001+0800",
+					TimeFormat: "2006-01-02T15:04:05.000+0800",
 				},
 				Destination: infoLogFile,
 			},

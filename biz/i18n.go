@@ -23,6 +23,10 @@ var (
 	goAdminConfig       *config.Config // go-admin 全局配置指针，供运行期改语种
 	systemDefaultLocale = "zh-CN"      // 系统默认语种（site 设置），cookie=auto 时回退
 	defaultLocaleMu     sync.RWMutex   // 保护 systemDefaultLocale（site 编辑会运行期改写）
+
+	// 品牌文案（左侧菜单 logo / 浏览器标题 / 登录页标题）中文原文，切回中文时恢复。
+	brandOriginals map[string]string
+	brandMu        sync.RWMutex
 )
 
 // InitI18n 初始化翻译引擎, locale: "zh-CN" / "en-US"
@@ -136,6 +140,8 @@ func SyncLocale() {
 	globalTranslator.loadLocale(normalizedLang)
 	// 同时刷新菜单翻译，确保新增菜单也被注册到 language.Lang
 	RefreshMenuI18n()
+	// 同步品牌文案（左侧菜单 logo / 浏览器标题 / 登录页标题）
+	applyBrandLocale(normalizedLang)
 }
 
 // T 翻译 key, 支持 %s %d 等格式化占位符
@@ -208,8 +214,18 @@ func normalizeLocale(lang string) (full string, ga string) {
 }
 
 // SetGoAdminConfig 注入 go-admin 全局配置指针，供 ApplyLocale 运行期改语种。
+// 同时缓存品牌文案（title/logo/mini_logo/login_title/login_logo）中文原文，供切回中文时恢复。
 func SetGoAdminConfig(cfg *config.Config) {
 	goAdminConfig = cfg
+	brandMu.Lock()
+	brandOriginals = map[string]string{
+		"title":       cfg.Title,
+		"logo":        string(cfg.Logo),
+		"mini_logo":   string(cfg.MiniLogo),
+		"login_title": cfg.LoginTitle,
+		"login_logo":  string(cfg.LoginLogo),
+	}
+	brandMu.Unlock()
 }
 
 // CacheSystemDefaultLocale 缓存系统默认语种（site 设置，cookie=auto 时回退目标）。
@@ -253,5 +269,43 @@ func ApplyLocale(locale string) {
 	}
 	if goAdminConfig != nil {
 		_ = goAdminConfig.Update(map[string]string{"language": ga})
+	}
+	applyBrandLocale(full)
+}
+
+// applyBrandLocale 按语种切换 go-admin 品牌文案（左侧菜单 logo、浏览器标题、登录页标题）。
+// 品牌名复用已有 key login.title，迷你 logo 复用新增 key login.mini_logo（英文 "DT"）。
+// 切回中文时统一恢复 config.json 原文。
+func applyBrandLocale(full string) {
+	if goAdminConfig == nil {
+		return
+	}
+	brandMu.RLock()
+	originals := brandOriginals
+	brandMu.RUnlock()
+
+	updates := make(map[string]string)
+	if full == "en-US" {
+		en := T("login.title")
+		if en == "" || en == "login.title" {
+			return // 无译文，保持原文
+		}
+		updates["title"] = en
+		updates["logo"] = en
+		updates["login_title"] = en
+		updates["login_logo"] = en
+		if mini := T("login.mini_logo"); mini != "" && mini != "login.mini_logo" {
+			updates["mini_logo"] = mini
+		}
+	} else {
+		// 切回中文：恢复 config.json 原文
+		for _, k := range []string{"title", "logo", "mini_logo", "login_title", "login_logo"} {
+			if v, ok := originals[k]; ok {
+				updates[k] = v
+			}
+		}
+	}
+	if len(updates) > 0 {
+		_ = goAdminConfig.Update(updates)
 	}
 }

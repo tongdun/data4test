@@ -3,6 +3,8 @@
 2、[Bug] 修复数据文件动作失败（SFTP/FTP 上传、MySQL 动作）或配置解析错误时任务报告误标为「未执行」：RunStandard 提前返回进行同步修复
 3、[Optimize] 任务执行日志降噪并修复日志时间戳毫秒错误：无 loop 动作的数据文件不再打印「loop 第 1/1 次请求」；TimeFormat 的 .001 非法布局改为 .000，时间戳毫秒位显示真实毫秒
 4、[Bug] 修复用例导出成功提示硬编码中文导致英文界面仍显示中文：AI 用例导出 XMind、用例定义导出 XMind/Excel、用例统计导出 Excel 四处路由统一改用 i18n key testcase.export_case_success
+5、[Feature] 左侧菜单 logo / 浏览器标题 / 登录页标题 / 迷你 logo 支持国际化：复用 login.title 并新增 login.mini_logo，切英文时随 ApplyLocale/SyncLocale 运行时同步品牌名 Data4Test、迷你 logo DT
+6、[Bug] 修复系统参数页「切换语种」后左侧菜单未随语种刷新：pjax 只重载 #pjax-container 内容区、不重载 sidebar，切换语种按钮成功后改为整页刷新 window.location.reload()
 
 #### 2026年12月7日
 1、[Bug] 修复数据文件动作组件 action.vue 列定义损坏（残留无效字符）导致前端编译失败

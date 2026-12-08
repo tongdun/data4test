@@ -102,7 +102,9 @@ func GetSysParameterTable(ctx *context.Context) table.Table {
 		}, biz.GetSupportLanguages()...)
 		panel.AddField(biz.T("sys_parameter.title_switch_data_lang"), "lang", db.Varchar, form.SelectSingle).
 			FieldOptions(langOptions).FieldDefault("auto")
-		panel.EnableAjaxData(types.AjaxData{DisableJump: true, SuccessJS: `$.pjax.reload('#pjax-container');`})
+		// 切换语种需整页刷新：pjax 只重载 #pjax-container 内容区，左侧菜单/顶栏在容器之外，
+		// 只有 window.location.reload() 才会按新语种重新渲染侧边菜单与品牌标题。
+		panel.EnableAjaxData(types.AjaxData{DisableJump: true, SuccessJS: `window.location.reload();`})
 		return panel
 	}, "/setDataLocale"))
 
