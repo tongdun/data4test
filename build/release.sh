@@ -197,10 +197,13 @@ clean_dir() {
 
 # 打成压缩包：tar -czf release/<prefix>_<curDate>.tgz，归档内为 <dir>/ 顶层目录。
 # Web 用 data4test-web_${curDate}.tgz，CLI 用 data4test-cli_${curDate}.tgz，便于区分。
+# 注：--no-xattrs 去掉 SCHILY/LIBARCHIVE.xattr.* 头，--no-mac-metadata 去掉 AppleDouble
+# 元数据；否则 macOS bsdtar 会把文件的扩展属性（com.apple.quarantine 等）写进归档，
+# Linux 上 GNU tar 解压时会报 "Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.*'"。
 pack_tgz() {
   local dir="$1" prefix="$2"
   local out="$RELEASE_DIR/${prefix}_${curDate}.tgz"
-  tar -czf "$out" -C "$RELEASE_DIR" "$dir"
+  tar --no-xattrs --no-mac-metadata -czf "$out" -C "$RELEASE_DIR" "$dir"
   echo "  ✓ $out"
 }
 

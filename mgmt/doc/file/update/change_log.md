@@ -1,3 +1,6 @@
+#### 2026年12月8日
+1、[Optimize] i18n 翻译快照目录统一归入 i18n/ 下：mgmt/i18n_snap/ 迁移为 mgmt/i18n/i18n_snap/，同步更新 caseSnapDir/entitySnapDir 快照路径与发布脚本清理路径
+
 #### 2026年12月7日
 1、[Bug] 修复数据文件动作组件 action.vue 列定义损坏（残留无效字符）导致前端编译失败
 2、[Feature] 数据文件动作类型下拉补全后端支持的动作：新增 create_xls、change_output、upload_sftp、upload_ftp
