@@ -884,11 +884,11 @@ func CopySceneData(id, userName string) (err error) {
 	sceneData.App = dbSceneData.App
 	sceneData.Name = fmt.Sprintf(T("data.copy_name"), dbSceneData.Name)
 	sceneData.RunTime = dbSceneData.RunTime
-	tmpList := strings.SplitN(dbSceneData.FileName, ".", 2)
-	if len(tmpList) == 2 {
-		copyName = fmt.Sprintf(T("data.copy_name_ext"), tmpList[0], tmpList[1])
+	idx := strings.LastIndex(dbSceneData.FileName, ".")
+	if idx >= 0 {
+		copyName = fmt.Sprintf(T("data.copy_name_ext"), dbSceneData.FileName[:idx], dbSceneData.FileName[idx+1:])
 	} else {
-		copyName = fmt.Sprintf(T("data.copy_name_yml"), dbSceneData.Name)
+		copyName = fmt.Sprintf(T("data.copy_name_yml"), dbSceneData.FileName)
 	}
 
 	sceneData.FileName = copyName

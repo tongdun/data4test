@@ -1,3 +1,6 @@
+#### 2026年12月9日
+1、[Bug] 修复数据文件复制时主名含点被错误切分：CopySceneData 按第一个点切分扩展名改为按最后一个点，6.1.yml 正确复制为 6.1_复制.yml
+
 #### 2026年12月8日
 1、[Optimize] i18n 翻译快照目录统一归入 i18n/ 下：mgmt/i18n_snap/ 迁移为 mgmt/i18n/i18n_snap/，同步更新 caseSnapDir/entitySnapDir 快照路径与发布脚本清理路径
 2、[Bug] 修复数据文件动作失败（SFTP/FTP 上传、MySQL 动作）或配置解析错误时任务报告误标为「未执行」：RunStandard 提前返回进行同步修复
