@@ -198,18 +198,33 @@ $(function () {
 	formList.SetTable("case_statistics").SetTitle(biz.T("case_statistics.title")).SetDescription(biz.T("case_statistics.description"))
 
 	detail := caseStat.GetDetail()
-	detail.AddField(biz.T("case_statistics.name"), "name", db.Varchar)
+	detail.AddField(biz.T("case_statistics.name"), "name", db.Varchar).
+		FieldDisplay(func(model types.FieldModel) interface{} {
+			return biz.GetCaseCountLocalized(model.Value, biz.GetLocale())
+		})
 	detail.AddField(biz.T("case_statistics.intro_versions"), "intro_versions", db.Varchar)
 	detail.AddField(biz.T("case_statistics.product"), "product", db.Varchar)
 	detail.AddField(biz.T("case_statistics.definition"), "definition", db.Longtext).
 		FieldDisplay(func(model types.FieldModel) interface{} {
-			return fmt.Sprintf("<pre style='white-space:pre-wrap'>%s</pre>", template.HTMLEscapeString(model.Value))
+			localized := biz.LocalizeCaseStatisticsDefinition(model.Value, biz.GetLocale())
+			return fmt.Sprintf("<pre style='white-space:pre-wrap'>%s</pre>", template.HTMLEscapeString(localized))
 		})
 	detail.AddField(biz.T("case_statistics.plan"), "plan", db.Longtext).
 		FieldDisplay(func(model types.FieldModel) interface{} {
 			return fmt.Sprintf("<pre style='white-space:pre-wrap'>%s</pre>", template.HTMLEscapeString(model.Value))
 		})
-	detail.AddField(biz.T("case_statistics.status"), "status", db.Varchar)
+	detail.AddField(biz.T("case_statistics.status"), "status", db.Varchar).
+		FieldDisplay(func(model types.FieldModel) interface{} {
+			switch model.Value {
+			case "generating":
+				return biz.T("case_statistics.status_generating")
+			case "finished":
+				return biz.T("case_statistics.status_finished")
+			case "failed":
+				return biz.T("case_statistics.status_failed")
+			}
+			return biz.T("case_statistics.status_none")
+		})
 	detail.AddField(biz.T("common.user_name"), "creator", db.Varchar)
 	detail.AddField(biz.T("common.remark"), "remark", db.Varchar)
 	detail.AddField(biz.T("common.created_at"), "created_at", db.Timestamp)

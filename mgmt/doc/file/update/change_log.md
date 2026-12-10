@@ -1,5 +1,6 @@
 #### 2026年12月9日
 1、[Bug] 修复数据文件复制时主名含点被错误切分：CopySceneData 按第一个点切分扩展名改为按最后一个点，6.1.yml 正确复制为 6.1_复制.yml
+2、[Bug] 修复用例统计定义查看详情页字段值未随语种国际化：name（统计定义名称）与 status（状态）补 FieldDisplay；definition（统计定义 YAML）新增 LocalizeCaseStatisticsDefinition 展示时翻译一级/二级菜单名与三级模块名（ext_info 字段 key 不译），切英文与列表页一致
 
 #### 2026年12月8日
 1、[Optimize] i18n 翻译快照目录统一归入 i18n/ 下：mgmt/i18n_snap/ 迁移为 mgmt/i18n/i18n_snap/，同步更新 caseSnapDir/entitySnapDir 快照路径与发布脚本清理路径
