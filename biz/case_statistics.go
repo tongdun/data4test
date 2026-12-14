@@ -186,7 +186,10 @@ func GenerateCaseStatisticsReport(caseStatId int, userName string) {
 		return
 	}
 
-	plan, _ := ParseCaseStatisticsPlan(cs.Plan) // 解析失败/为空 → 零值 → 计划块不启用
+	plan, err := ParseCaseStatisticsPlan(cs.Plan)
+	if err != nil {
+		Logger.Warning("用例统计计划排期YAML解析失败: %v", err)
+	}
 	reportData := buildCaseStatisticsReport(def, cs.IntroVersions, rows, plan)
 	reportData.Overview.Name = cs.Name
 	reportData.Overview.Product = cs.Product
@@ -677,6 +680,35 @@ func caseStatPlanIsWorkDay(d time.Time, restMode string, holidays, workdays map[
 	}
 }
 
+// normalizeCaseStatDate 将日期归一化为 YYYY-MM-DD，兼容未补零的月/日写法（如 2027-1-5）。
+// 空串或无法解析的日期返回 error。
+func normalizeCaseStatDate(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", fmt.Errorf("日期为空")
+	}
+	for _, layout := range []string{"2006-01-02", "2006-1-2"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t.Format("2006-01-02"), nil
+		}
+	}
+	return "", fmt.Errorf("无法按 YYYY-MM-DD 解析")
+}
+
+// normalizeCaseStatDates 将日期列表归一化为 YYYY-MM-DD，非法项记录告警后跳过。
+func normalizeCaseStatDates(dates []string) []string {
+	out := make([]string, 0, len(dates))
+	for _, d := range dates {
+		n, err := normalizeCaseStatDate(d)
+		if err != nil {
+			Logger.Warning("用例统计计划排期节假日/补班日非法: %q(%v)，已忽略", d, err)
+			continue
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
 // buildCaseStatPlanProgress 构建计划 vs 实际进度（plan 为空/非法 → Enabled=false）
 func buildCaseStatPlanProgress(plan CaseStatisticsPlan, rows []caseStatRow, totalCases int) CaseStatPlanProgress {
 	progress := CaseStatPlanProgress{
@@ -687,14 +719,33 @@ func buildCaseStatPlanProgress(plan CaseStatisticsPlan, rows []caseStatRow, tota
 		Total:      totalCases,
 	}
 
-	start, err1 := time.Parse("2006-01-02", plan.StartDate)
-	end, err2 := time.Parse("2006-01-02", plan.EndDate)
-	if err1 != nil || err2 != nil || start.After(end) || totalCases == 0 {
-		return progress // 日期缺失/非法/无用例 → 未启用
+	// 未填写任何排期日期 → 静默不启用（非错误）
+	if strings.TrimSpace(plan.StartDate) == "" && strings.TrimSpace(plan.EndDate) == "" {
+		return progress
 	}
 
-	holidays := stringSet(plan.Holidays)
-	workdays := stringSet(plan.Workdays)
+	startStr, err1 := normalizeCaseStatDate(plan.StartDate)
+	endStr, err2 := normalizeCaseStatDate(plan.EndDate)
+	if err1 != nil || err2 != nil {
+		Logger.Warning("用例统计计划排期日期非法: start_date=%q(%v), end_date=%q(%v)，应为 YYYY-MM-DD",
+			plan.StartDate, err1, plan.EndDate, err2)
+		return progress
+	}
+	progress.StartDate = startStr
+	progress.EndDate = endStr
+
+	start, _ := time.Parse("2006-01-02", startStr)
+	end, _ := time.Parse("2006-01-02", endStr)
+	if start.After(end) {
+		Logger.Warning("用例统计计划排期开始日期晚于结束日期: start_date=%s, end_date=%s", startStr, endStr)
+		return progress
+	}
+	if totalCases == 0 {
+		return progress // 无用例 → 未启用
+	}
+
+	holidays := stringSet(normalizeCaseStatDates(plan.Holidays))
+	workdays := stringSet(normalizeCaseStatDates(plan.Workdays))
 
 	// 工作日数与每日步长
 	workDays := 0
