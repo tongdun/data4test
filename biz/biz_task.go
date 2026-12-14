@@ -7,6 +7,7 @@ import (
 	"data4test/models"
 	"encoding/json"
 	"fmt"
+	"html"
 	"github.com/pkg/errors"
 	"github.com/robfig/cron/v3"
 	uuid "github.com/satori/go.uuid"
@@ -16,6 +17,7 @@ import (
 	"io/ioutil"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime/debug"
 	"sort"
@@ -2040,12 +2042,17 @@ func ImportScheduleCheck(tgzFilePath, userName string) (result ImportResult, err
 	// 上提后 i18n/、upload/ 的前缀排除判断才能命中，避免语料/上传文件被误当数据导入。
 	normalizeCliExtractDir(tmpDir)
 
-	// 读取 env_config.yaml 中的产品名，作为导入任务/场景的默认关联产品
+	// 读取 env_config.yaml 中的产品名，作为导入任务/场景的默认关联产品；
+	// 同时对比系统库，收集环境参数差异（同名值不同项），供前端确认前展示。
 	envConfigPath := findFileInDir(tmpDir, "env_config.yaml")
 	if len(envConfigPath) > 0 {
 		var cfg CliConfig
-		if readCliConfigFile(envConfigPath, &cfg) == nil {
+		if err := readCliConfigFile(envConfigPath, &cfg); err != nil {
+			// 文件格式错误：记录 Error 日志，由人工修正数据后重新导入，不做容错处理
+			Logger.Error("env_config.yaml 解析失败，请修正后重新导入: %s", err)
+		} else {
 			result.ProductName = cfg.Product.Name
+			result.EnvMetaDiff = buildEnvMetaDiff(cfg, cfg.Product.Name)
 		}
 	}
 
@@ -2499,6 +2506,140 @@ func ImportScheduleConfirm(importId, mode, userName string) (err error) {
 	return
 }
 
+// buildEnvMetaDiff 对比包内 env_config.yaml 与系统库，返回"同名值不同"的环境参数差异。
+// 私有参数按 key 语义比较（JSON 反序列化后逐值比），系统参数/断言模板按 name 整值比较。
+func buildEnvMetaDiff(cfg CliConfig, productName string) *EnvMetaDiff {
+	diff := &EnvMetaDiff{}
+
+	// 私有参数：product.private_parameter（JSON map）
+	if productName != "" && len(cfg.Product.PrivateParameter) > 2 {
+		var pkgMap map[string]interface{}
+		if json.Unmarshal([]byte(cfg.Product.PrivateParameter), &pkgMap) == nil {
+			var dbProduct DbProduct
+			models.Orm.Table("product").Where("product = ?", productName).Find(&dbProduct)
+			sysMap := dbProduct.GetPrivateParameter()
+			for k, pkgVal := range pkgMap {
+				if sysVal, ok := sysMap[k]; ok && !deepSemanticEqual(sysVal, pkgVal) {
+					diff.PrivateParameter = append(diff.PrivateParameter, EnvMetaDiffItem{
+						Name:        k,
+						SystemValue: envDiffValueString(sysVal),
+						PkgValue:    envDiffValueString(pkgVal),
+					})
+				}
+			}
+		}
+	}
+
+	// 系统参数：sys_parameter.name → value_list
+	for name, pkgVal := range cfg.SysParameter {
+		var sp SysParameter
+		models.Orm.Table("sys_parameter").Where("name = ?", name).Limit(1).Find(&sp)
+		if len(sp.Name) > 0 && !semanticEqualValue(sp.ValueList, string(pkgVal)) {
+			diff.SysParameter = append(diff.SysParameter, EnvMetaDiffItem{
+				Name:        name,
+				SystemValue: sp.ValueList,
+				PkgValue:    string(pkgVal),
+			})
+		}
+	}
+
+	// 断言模板：assert_template.name → value
+	for name, pkgVal := range cfg.AssertTemplates {
+		var av AssertValueDefine
+		models.Orm.Table("assert_template").Where("name = ?", name).Limit(1).Find(&av)
+		if len(av.Name) > 0 && !semanticEqualValue(av.Value, string(pkgVal)) {
+			diff.AssertTemplate = append(diff.AssertTemplate, EnvMetaDiffItem{
+				Name:        name,
+				SystemValue: av.Value,
+				PkgValue:    string(pkgVal),
+			})
+		}
+	}
+
+	if len(diff.PrivateParameter) == 0 && len(diff.SysParameter) == 0 && len(diff.AssertTemplate) == 0 {
+		return nil
+	}
+	return diff
+}
+
+// envDiffValueString 把私有参数的 JSON 值转成展示用字符串：字符串原样返回，其余紧凑 JSON。
+func envDiffValueString(v interface{}) string {
+	switch t := v.(type) {
+	case string:
+		return t
+	case nil:
+		return ""
+	default:
+		if b, err := json.Marshal(t); err == nil {
+			return string(b)
+		}
+		return fmt.Sprintf("%v", t)
+	}
+}
+
+// semanticEqualValue 判断两个字符串是否语义相等：
+// 双方都能解析为 JSON 时按反序列化后的值比较（忽略空白/字段顺序等格式差异），
+// 否则按去除首尾空白后的字符串比较。用于断言模板/系统参数的值对比，避免仅格式不同被误判为差异。
+func semanticEqualValue(a, b string) bool {
+	if a == b {
+		return true
+	}
+	var ja, jb interface{}
+	if json.Unmarshal([]byte(a), &ja) == nil && json.Unmarshal([]byte(b), &jb) == nil {
+		return reflect.DeepEqual(ja, jb)
+	}
+	return strings.TrimSpace(a) == strings.TrimSpace(b)
+}
+
+// deepSemanticEqual 深层语义比较：先 DeepEqual，再对同为字符串的值做 JSON 语义比较，
+// 处理私有参数值本身是 JSON 字符串（如 hiveHaConfig）时仅空白/格式差异被误判的问题。
+func deepSemanticEqual(a, b interface{}) bool {
+	if reflect.DeepEqual(a, b) {
+		return true
+	}
+	sa, aok := a.(string)
+	sb, bok := b.(string)
+	if aok && bok {
+		return semanticEqualValue(sa, sb)
+	}
+	return false
+}
+
+// buildEnvMetaDiffHTML 把环境参数差异渲染成 HTML（三张表，风格对齐前端 schedule_import）。
+func buildEnvMetaDiffHTML(diff *EnvMetaDiff) string {
+	if diff == nil || (len(diff.PrivateParameter) == 0 && len(diff.SysParameter) == 0 && len(diff.AssertTemplate) == 0) {
+		return ""
+	}
+	var sb strings.Builder
+	sb.WriteString(`<div class="env-diff">`)
+	sb.WriteString(`<div class="env-diff-title">` + html.EscapeString(T("schedule.env_diff_title")) + `</div>`)
+	sb.WriteString(`<div class="env-diff-hint"><span class="icon">&#9888;</span>` + html.EscapeString(T("schedule.env_diff_hint")) + `</div>`)
+
+	writeGroup := func(label string, items []EnvMetaDiffItem) {
+		if len(items) == 0 {
+			return
+		}
+		sb.WriteString(`<div class="diff-group">`)
+		sb.WriteString(`<div class="diff-group-label">` + html.EscapeString(label) + `<span class="count">` + html.EscapeString(T("schedule.env_diff_count", len(items))) + `</span></div>`)
+		sb.WriteString(`<table class="diff-table"><colgroup><col style="width:24%"><col style="width:38%"><col style="width:38%"></colgroup><thead><tr><th>` + html.EscapeString(T("schedule.env_diff_col_name")) + `</th><th>` + html.EscapeString(T("schedule.env_diff_col_system")) + `</th><th>` + html.EscapeString(T("schedule.env_diff_col_pkg")) + `</th></tr></thead><tbody>`)
+		for _, it := range items {
+			sb.WriteString(`<tr>`)
+			sb.WriteString(`<td class="c-name">` + html.EscapeString(it.Name) + `</td>`)
+			sb.WriteString(`<td class="v-system"><code>` + html.EscapeString(it.SystemValue) + `</code></td>`)
+			sb.WriteString(`<td class="v-pkg"><code>` + html.EscapeString(it.PkgValue) + `</code></td>`)
+			sb.WriteString(`</tr>`)
+		}
+		sb.WriteString(`</tbody></table></div>`)
+	}
+
+	writeGroup(T("schedule.env_diff_private_param"), diff.PrivateParameter)
+	writeGroup(T("schedule.env_diff_sys_param"), diff.SysParameter)
+	writeGroup(T("schedule.env_diff_assert"), diff.AssertTemplate)
+
+	sb.WriteString(`</div>`)
+	return sb.String()
+}
+
 // BuildImportCheckResult 构造结构化导入检查结果，供前端页面渲染
 func BuildImportCheckResult(result ImportResult) map[string]interface{} {
 	resp := make(map[string]interface{})
@@ -2599,6 +2740,14 @@ func BuildImportCheckResult(result ImportResult) map[string]interface{} {
 		}
 	}
 	resp["creator_mismatch"] = creatorMismatch
+
+	// 环境参数差异（仅同名值不同项）：HTML 供前端直接渲染，结构化数据供自定义展示
+	if envDiffHTML := buildEnvMetaDiffHTML(result.EnvMetaDiff); envDiffHTML != "" {
+		resp["env_meta_diff_html"] = envDiffHTML
+	}
+	if result.EnvMetaDiff != nil {
+		resp["env_meta_diff"] = result.EnvMetaDiff
+	}
 
 	return resp
 }

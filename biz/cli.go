@@ -940,9 +940,38 @@ func upsertCliConfigTx(tx *gorm.DB, cfg CliConfig, sysParam map[string]CliJSONFi
 			Threading: cfg.Product.Threading, ThreadNumber: cfg.Product.ThreadNumber, Auth: string(cfg.Product.Auth),
 			Apps: cfg.Product.Apps, Testmode: cfg.Product.Testmode, EnvType: cfg.Product.EnvType,
 			PrivateAppPrefix: string(cfg.Product.PrivateAppPrefix), PrivateParameter: string(cfg.Product.PrivateParameter), Remark: cfg.Product.Remark}
-		changes := map[string]interface{}{"ip": p.Ip, "protocol": p.Protocol, "threading": p.Threading, "thread_number": p.ThreadNumber, "auth": p.Auth, "apps": p.Apps, "testmode": p.Testmode, "env_type": p.EnvType, "private_app_prefix": p.PrivateAppPrefix, "private_parameter": p.PrivateParameter, "remark": p.Remark, "updated_at": cur}
-		if err := upsertImportConfigRecord(tx, "product", "product", p.Name, &p, changes, mode); err != nil {
-			return err
+
+		var dbProduct DbProduct
+		if err := tx.Table("product").Where("product = ?", p.Name).Find(&dbProduct).Error; err != nil {
+			return fmt.Errorf("product[%s]: %w", p.Name, err)
+		}
+		if dbProduct.Name == "" {
+			if err := tx.Table("product").Create(&p).Error; err != nil {
+				return fmt.Errorf("product[%s]: %w", p.Name, err)
+			}
+		} else {
+			changes := map[string]interface{}{"updated_at": cur}
+			if mode == "overwrite" {
+				changes["ip"] = p.Ip
+				changes["protocol"] = p.Protocol
+				changes["threading"] = p.Threading
+				changes["thread_number"] = p.ThreadNumber
+				changes["auth"] = p.Auth
+				changes["apps"] = p.Apps
+				changes["testmode"] = p.Testmode
+				changes["env_type"] = p.EnvType
+				changes["private_app_prefix"] = p.PrivateAppPrefix
+				changes["remark"] = p.Remark
+			}
+			// private_parameter：key 级追加合并（新增 key 追加、同名 key 保留系统值），两种模式都生效
+			if merged, appended := mergePrivateParameterAppendOnly(dbProduct.PrivateParameter, p.PrivateParameter); appended {
+				changes["private_parameter"] = merged
+			}
+			if len(changes) > 1 {
+				if err := tx.Table("product").Where("product = ?", p.Name).Updates(changes).Error; err != nil {
+					return fmt.Errorf("product[%s]: %w", p.Name, err)
+				}
+			}
 		}
 	}
 	for name, a := range cfg.App {
@@ -964,7 +993,7 @@ func upsertCliConfigTx(tx *gorm.DB, cfg CliConfig, sysParam map[string]CliJSONFi
 	}
 	for name, val := range sysParam {
 		param := SysParameter{Name: name, ValueList: string(val)}
-		if err := upsertImportConfigRecord(tx, "sys_parameter", "name", name, &param, map[string]interface{}{"value_list": string(val), "updated_at": cur}, mode); err != nil {
+		if err := appendIfMissing(tx, "sys_parameter", "name", name, &param); err != nil {
 			return err
 		}
 	}
@@ -975,7 +1004,7 @@ func upsertCliConfigTx(tx *gorm.DB, cfg CliConfig, sysParam map[string]CliJSONFi
 			CreatedAt string
 			UpdatedAt string
 		}{name, string(val), cur, cur}
-		if err := upsertImportConfigRecord(tx, "assert_template", "name", name, &record, map[string]interface{}{"value": string(val), "updated_at": cur}, mode); err != nil {
+		if err := appendIfMissing(tx, "assert_template", "name", name, &record); err != nil {
 			return err
 		}
 	}
@@ -997,6 +1026,55 @@ func upsertImportConfigRecord(tx *gorm.DB, table, key, name string, record inter
 		return fmt.Errorf("%s[%s]: %w", table, name, err)
 	}
 	return nil
+}
+
+// appendIfMissing 追加式写入：记录不存在则创建，存在则跳过（保留系统现有值）。
+// 用于 sys_parameter / assert_template：同名保留系统值，仅追加包内新增项。
+func appendIfMissing(tx *gorm.DB, table, key, name string, record interface{}) error {
+	var count int
+	if err := tx.Table(table).Where(key+" = ?", name).Count(&count).Error; err != nil {
+		return fmt.Errorf("%s[%s]: %w", table, name, err)
+	}
+	if count == 0 {
+		if err := tx.Table(table).Create(record).Error; err != nil {
+			return fmt.Errorf("%s[%s]: %w", table, name, err)
+		}
+	}
+	return nil
+}
+
+// mergePrivateParameterAppendOnly 把包内 private_parameter 追加合并到系统现有值：
+// 新增 key 追加、同名 key 保留系统值。返回合并后的 JSON 字符串，以及是否有新 key 被追加。
+func mergePrivateParameterAppendOnly(existingJSON, incomingJSON string) (string, bool) {
+	existing := make(map[string]interface{})
+	if len(existingJSON) > 2 {
+		if err := json.Unmarshal([]byte(existingJSON), &existing); err != nil {
+			Logger.Error("系统 private_parameter JSON 解析失败: %v", err)
+			existing = make(map[string]interface{})
+		}
+	}
+	incoming := make(map[string]interface{})
+	if len(incomingJSON) > 2 {
+		if err := json.Unmarshal([]byte(incomingJSON), &incoming); err != nil {
+			Logger.Error("包内 private_parameter JSON 解析失败，请修正后重新导入: %v", err)
+			incoming = make(map[string]interface{})
+		}
+	}
+	appended := false
+	for k, v := range incoming {
+		if _, ok := existing[k]; !ok {
+			existing[k] = v
+			appended = true
+		}
+	}
+	if !appended {
+		return existingJSON, false
+	}
+	b, err := json.MarshalIndent(existing, "", "  ")
+	if err != nil {
+		return existingJSON, false
+	}
+	return string(b), true
 }
 
 // copyCliUploads 复制任务包内 upload/ 目录到 UploadBasePath。

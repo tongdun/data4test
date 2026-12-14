@@ -96,4 +96,19 @@ type ImportResult struct {
 	DataFiles        []KData           `json:"data_files"`
 	Conflicts        map[string]string `json:"conflicts"`         // key: name, value: type(task/scene/data)
 	ConflictCreators map[string]string `json:"conflict_creators"` // key: name, value: creator user_name
+	EnvMetaDiff      *EnvMetaDiff      `json:"env_meta_diff,omitempty"` // 环境参数差异（仅收录同名值不同项）
+}
+
+// EnvMetaDiff 环境参数差异：导入阶段1检测，仅收录"同名值不同"的项。
+type EnvMetaDiff struct {
+	PrivateParameter []EnvMetaDiffItem `json:"private_parameter"`
+	SysParameter     []EnvMetaDiffItem `json:"sys_parameter"`
+	AssertTemplate   []EnvMetaDiffItem `json:"assert_template"`
+}
+
+// EnvMetaDiffItem 单条环境参数差异。
+type EnvMetaDiffItem struct {
+	Name        string `json:"name"`         // 参数名 / key
+	SystemValue string `json:"system_value"` // 系统现有值
+	PkgValue    string `json:"pkg_value"`    // 包内值
 }
