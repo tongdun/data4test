@@ -334,7 +334,7 @@ $(function () {
 		ids := ctx.FormValue("ids")
 		panel.AddField(biz.T("common.selected_ids"), "ids", db.Varchar, form.Text).
 			FieldDefault(ids).FieldDisplayButCanNotEditWhenCreate().
-			FieldHelpMsg(template.HTML(biz.T("common.help_select_or_filter")))
+			FieldHelpMsg(template.HTML(biz.T("test_case.help_batch_update_select")))
 		panel.AddField(biz.T("common.case_module"), "module", db.Varchar, form.Text)
 		panel.AddField(biz.T("common.product_line"), "product", db.Varchar, form.SelectSingle).
 			FieldOptions(append(types.FieldOptions{{Value: "", Text: biz.T("test_case.no_change")}}, products...)).

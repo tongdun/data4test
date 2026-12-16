@@ -973,6 +973,7 @@
   "test_case.title_batch_update": "批量修改用例",
   "test_case.no_change": "不修改",
   "test_case.batch_select_field_first": "请至少填写一个要修改的字段",
+  "test_case.help_batch_update_select": "请先在列表中勾选要修改的用例",
   "test_case.result_history": "结果历史",
   "test_case.history_seq": "执行编号",
   "test_case.history_result": "执行结果",

@@ -973,6 +973,7 @@
   "test_case.title_batch_update": "Batch Edit Test Cases",
   "test_case.no_change": "No Change",
   "test_case.batch_select_field_first": "Please fill in at least one field to update",
+  "test_case.help_batch_update_select": "Please check the cases to modify in the list first",
   "test_case.result_history": "Result History",
   "test_case.history_seq": "No.",
   "test_case.history_result": "Result",
