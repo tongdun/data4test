@@ -328,8 +328,8 @@ $(function () {
 	info.AddButton(template2.HTML(biz.T("test_case.btn_batch_update")), icon.Edit, action.PopUpWithCtxForm(action.PopUpData{
 		Id:     "/test_case_batch_update_form",
 		Title:  biz.T("test_case.title_batch_update"),
-		Width:  "700px",
-		Height: "850px",
+		Width:  "900px",
+		Height: "auto",
 	}, func(ctx *context.Context, panel *types.FormPanel) *types.FormPanel {
 		ids := ctx.FormValue("ids")
 		panel.AddField(biz.T("common.selected_ids"), "ids", db.Varchar, form.Text).
@@ -354,6 +354,8 @@ $(function () {
 		panel.AddField(biz.T("common.case_designer"), "case_designer", db.Varchar, form.Text)
 		panel.AddField(biz.T("test_case.case_executor"), "case_executor", db.Varchar, form.Text)
 		panel.AddField(biz.T("test_case.test_time"), "test_time", db.Varchar, form.Datetime)
+		panel.AddField(biz.T("test_case.ext_info"), "ext_info", db.Longtext, form.TextArea).
+			FieldHelpMsg(template2.HTML(biz.T("test_case.help_batch_ext_info")))
 		panel.EnableAjaxData(types.AjaxData{DisableJump: true, SuccessJS: `$.pjax.reload('#pjax-container');`})
 		return panel
 	}, "/test_case_batch_update"))

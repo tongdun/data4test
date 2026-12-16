@@ -15,6 +15,7 @@ import (
 
 	"github.com/GoAdminGroup/go-admin/context"
 	"github.com/vivian0517/goxmind"
+	"gopkg.in/yaml.v2"
 )
 
 func ExportTestCase2Markdown(ids, source string) (fileName string, err error) {
@@ -534,8 +535,9 @@ func appendTestCaseResultHistory(history, oldResult, oldExecutor, oldTime string
 }
 
 // BatchUpdateTestCase 批量修改选中用例；空字符串表示不修改该字段。
+// extInfo 为扩展信息 YAML 补丁：逐键合并（无则新增、有则覆盖、空值跳过）。
 // test_result 变化时沿用单条编辑的历史记录逻辑（追加旧结果 + 自动记录执行者/时间）。
-func BatchUpdateTestCase(ids []string, module, product, testResult, introVersion, funDeveloper, caseDesigner, caseExecutor, testTime, userName string) (err error) {
+func BatchUpdateTestCase(ids []string, module, product, testResult, introVersion, funDeveloper, caseDesigner, caseExecutor, testTime, userName, extInfo string) (err error) {
 	for _, id := range ids {
 		id = strings.TrimSpace(id)
 		if id == "" {
@@ -585,6 +587,24 @@ func BatchUpdateTestCase(ids []string, module, product, testResult, introVersion
 		if testTime != "" {
 			updates["test_time"] = testTime
 		}
+		// 扩展信息合并：读取用例当前 ext_info，将补丁逐键合并（无则新增、有则覆盖、空值跳过）
+		if strings.TrimSpace(extInfo) != "" {
+			var cur struct {
+				ExtInfo string `gorm:"column:ext_info"`
+			}
+			if e := models.Orm.Table("test_case").Where("id = ?", id).Select("ext_info").Scan(&cur).Error; e != nil {
+				Logger.Error("BatchUpdateTestCase 读取扩展信息失败 id=%s err=%v", id, e)
+				return e
+			}
+			merged, e := MergeExtInfoPatch(cur.ExtInfo, extInfo)
+			if e != nil {
+				Logger.Error("BatchUpdateTestCase 扩展信息格式错误 id=%s err=%v", id, e)
+				return e
+			}
+			if merged != cur.ExtInfo {
+				updates["ext_info"] = merged
+			}
+		}
 		if len(updates) == 0 {
 			continue
 		}
@@ -594,6 +614,41 @@ func BatchUpdateTestCase(ids []string, module, product, testResult, introVersion
 		}
 	}
 	return nil
+}
+
+// MergeExtInfoPatch 将扩展信息 YAML 补丁逐键合并到已有 ext_info：无则新增、有则覆盖、空值跳过。
+// patch 为空时原样返回 existing；patch 非 YAML 时返回错误。
+func MergeExtInfoPatch(existing, patch string) (string, error) {
+	patch = strings.TrimSpace(patch)
+	if patch == "" {
+		return existing, nil
+	}
+	m := map[string]interface{}{}
+	if strings.TrimSpace(existing) != "" {
+		if err := yaml.Unmarshal([]byte(existing), &m); err != nil {
+			// 已有值解析失败按空处理（与 GetExtInfoValue 的宽容策略一致）
+			Logger.Warning("MergeExtInfoPatch 解析已有扩展信息失败，按空处理: %v", err)
+			m = map[string]interface{}{}
+		}
+	}
+	patchMap := map[string]interface{}{}
+	if err := yaml.Unmarshal([]byte(patch), &patchMap); err != nil {
+		return "", err
+	}
+	for k, v := range patchMap {
+		if v == nil {
+			continue
+		}
+		if s, ok := v.(string); ok && strings.TrimSpace(s) == "" {
+			continue
+		}
+		m[k] = v
+	}
+	b, err := yaml.Marshal(m)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
 }
 
 // TestCaseImageUploadHandler 测试过程图片上传（保存到模块目录，按 用例编号_N 命名）

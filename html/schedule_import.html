@@ -55,6 +55,22 @@
 	.overwrite-warning .warn-title { font-weight:600; margin-bottom:6px; }
 	.overwrite-warning .warn-item { padding:2px 0; font-size:12px; }
 	.overwrite-warning .type-tag { display:inline-block; background:#ffd591; color:#ad6800; padding:1px 6px; border-radius:3px; font-size:11px; margin-right:4px; }
+
+	/* 环境参数差异 */
+	.env-diff { border:1px solid #ffe0b2; border-radius:6px; background:#fffdf7; margin-bottom:16px; overflow:hidden; }
+	.env-diff-title { font-size:14px; font-weight:600; color:#1a1a1a; padding:10px 14px; background:#fff3e0; border-bottom:1px solid #ffe0b2; }
+	.env-diff-hint { font-size:13px; color:#ad6800; padding:10px 14px; background:#fff7e6; border-bottom:1px dashed #ffe0b2; line-height:1.6; }
+	.env-diff-hint .icon { margin-right:4px; }
+	.diff-group { padding:12px 14px 4px; }
+	.diff-group-label { font-size:13px; color:#1a1a1a; font-weight:600; margin-bottom:8px; }
+	.diff-group-label .count { color:#ad6800; font-weight:400; font-size:12px; margin-left:6px; }
+	.diff-table { width:100%; border-collapse:collapse; margin-bottom:16px; font-size:12px; table-layout:fixed; }
+	.diff-table th { background:#fff3e0; color:#ad6800; text-align:left; padding:7px 10px; border:1px solid #ffe0b2; font-weight:600; white-space:nowrap; }
+	.diff-table td { padding:7px 10px; border:1px solid #ffe0b2; vertical-align:top; word-break:break-all; }
+	.diff-table td.c-name { font-weight:600; color:#333; }
+	.diff-table code { font-size:12px; word-break:break-all; }
+	.diff-table .v-system code { background:#f5f5f5; color:#666; padding:1px 6px; border-radius:3px; }
+	.diff-table .v-pkg code { background:#fff7e6; color:#ad6800; padding:1px 6px; border-radius:3px; text-decoration:line-through; }
 </style>
 </head>
 <body>
@@ -84,6 +100,7 @@
   <div class="result" id="resultSection">
     <div class="result-title" id="resultTitle"></div>
     <div id="conflictList"></div>
+    <div id="envMetaDiffList"></div>
     <div id="importableList"></div>
     <div style="margin-top:8px; font-size:13px; color:#808695;">
       导入ID: <span class="import-id" id="importIdDisplay"></span>
@@ -127,6 +144,7 @@ var uploadSection = document.getElementById('uploadSection');
 var resultSection = document.getElementById('resultSection');
 var errorMsg = document.getElementById('errorMsg');
 var conflictList = document.getElementById('conflictList');
+var envMetaDiffList = document.getElementById('envMetaDiffList');
 var importableList = document.getElementById('importableList');
 var confirmActions = document.getElementById('confirmActions');
 var importIdDisplay = document.getElementById('importIdDisplay');
@@ -194,6 +212,7 @@ checkBtn.addEventListener('click', function() {
         resultTitle.innerHTML = '&#10004; ' + (data.data.summary || '检查通过，无名称冲突');
         resultTitle.style.color = '#389e0d';
         conflictList.innerHTML = '';
+        envMetaDiffList.innerHTML = data.data.env_meta_diff_html || '';
         importableList.innerHTML = buildImportableHtml(data.data);
         document.getElementById('modeSkipLabel').style.display = 'none';
         modeOverwriteLabel.style.display = 'none';
@@ -227,6 +246,7 @@ function showConflicts(data) {
   resultTitle.innerHTML = '&#9888; 检测到名称冲突';
   resultTitle.style.color = '#cf1322';
   conflictList.innerHTML = (data.data && data.data.conflicts_html) ? data.data.conflicts_html : '';
+  envMetaDiffList.innerHTML = (data.data && data.data.env_meta_diff_html) ? data.data.env_meta_diff_html : '';
   importableList.innerHTML = buildImportableHtml(data.data || {});
   document.getElementById('modeSkipLabel').style.display = '';
   modeOverwriteLabel.style.display = '';

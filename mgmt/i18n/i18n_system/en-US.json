@@ -1259,6 +1259,7 @@
   "test_case.ext_info": "Extra Info",
   "test_case.help_test_process": "Screenshot path list (JSON array), e.g. [\"/upload/a.png\",\"/upload/b.png\"]",
   "test_case.help_ext_info": "Extra info (YAML), e.g. key: value",
+  "test_case.help_batch_ext_info": "Extra info (YAML), e.g. key: value; adds missing keys, updates existing, blank skips",
   "test_case.define_export_template": "Please define export templates in Parameter Definition first",
   "test_case.template_no_columns": "Template [%s] has no columns",
   "test_case.select_template_first": "Please select an export template first",
@@ -1588,5 +1589,14 @@
   "test_case_template.description": "Test case import/export template defining the exported columns (header and field mapping).",
   "test_case_template.columns": "Columns",
   "test_case_template.help_columns": "YAML format, one column per line: Excel column: system field (e.g.: Case ID: case_number)",
-  "test_case_template.update_user": "Updater"
+  "test_case_template.update_user": "Updater",
+  "schedule.env_diff_title": "Environment Parameter Differences",
+  "schedule.env_diff_hint": "The following values are inconsistent. Please review and update manually (the existing system values will be kept on import).",
+  "schedule.env_diff_count": "%d item(s)",
+  "schedule.env_diff_col_name": "Name",
+  "schedule.env_diff_col_system": "System Value",
+  "schedule.env_diff_col_pkg": "Package Value",
+  "schedule.env_diff_private_param": "Private Parameter",
+  "schedule.env_diff_sys_param": "System Parameter",
+  "schedule.env_diff_assert": "Assert Template"
 }

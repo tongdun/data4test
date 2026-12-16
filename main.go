@@ -1382,6 +1382,7 @@ func startServer() {
 		caseDesigner := c.PostForm("case_designer")
 		caseExecutor := c.PostForm("case_executor")
 		testTime := c.PostForm("test_time")
+		extInfo := c.PostForm("ext_info")
 		user, _ := engine.User(c)
 		userName := user.Name
 
@@ -1395,11 +1396,11 @@ func startServer() {
 			c.JSON(http.StatusBadRequest, map[string]interface{}{"code": 400, "msg": biz.T("common.btn_select_first"), "data": map[string]string{}})
 			return
 		}
-		if module == "" && product == "" && testResult == "" && introVersion == "" && funDeveloper == "" && caseDesigner == "" && caseExecutor == "" && testTime == "" {
+		if module == "" && product == "" && testResult == "" && introVersion == "" && funDeveloper == "" && caseDesigner == "" && caseExecutor == "" && testTime == "" && extInfo == "" {
 			c.JSON(http.StatusBadRequest, map[string]interface{}{"code": 400, "msg": biz.T("test_case.batch_select_field_first"), "data": map[string]string{}})
 			return
 		}
-		if err := biz.BatchUpdateTestCase(ids, module, product, testResult, introVersion, funDeveloper, caseDesigner, caseExecutor, testTime, userName); err != nil {
+		if err := biz.BatchUpdateTestCase(ids, module, product, testResult, introVersion, funDeveloper, caseDesigner, caseExecutor, testTime, userName, extInfo); err != nil {
 			c.JSON(http.StatusBadRequest, map[string]interface{}{"code": 400, "msg": fmt.Sprintf(biz.T("error.update_fail"), err), "data": map[string]string{}})
 			return
 		}

@@ -1259,6 +1259,7 @@
   "test_case.ext_info": "扩展信息",
   "test_case.help_test_process": "截图路径列表，JSON数组格式，如 [\"/upload/a.png\",\"/upload/b.png\"]",
   "test_case.help_ext_info": "扩展信息，YAML格式，如 key: value",
+  "test_case.help_batch_ext_info": "扩展信息，YAML格式，如 key: value；无则新增字段，有则更新值，留空跳过",
   "test_case.define_export_template": "请先在参数定义中配置导出模板",
   "test_case.template_no_columns": "模板[%s]未定义列",
   "test_case.select_template_first": "请先选择导出模板",
@@ -1588,5 +1589,14 @@
   "test_case_template.description": "测试用例导入/导出模板，定义导出列（表头与字段映射）",
   "test_case_template.columns": "列定义",
   "test_case_template.help_columns": "YAML格式，每行一列：Excel列名: 系统字段名（e.g.: 用例编号: case_number）",
-  "test_case_template.update_user": "更新人"
+  "test_case_template.update_user": "更新人",
+  "schedule.env_diff_title": "环境参数差异",
+  "schedule.env_diff_hint": "以下值存在不一致，请评估后手动更新（导入时将保留系统现有值）",
+  "schedule.env_diff_count": "%d 项",
+  "schedule.env_diff_col_name": "名称",
+  "schedule.env_diff_col_system": "系统值",
+  "schedule.env_diff_col_pkg": "包内值",
+  "schedule.env_diff_private_param": "私有参数",
+  "schedule.env_diff_sys_param": "系统参数",
+  "schedule.env_diff_assert": "断言模板"
 }
