@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/360EntSecGroup-Skylar/excelize"
 )
 
 // ExportCaseStatistics2Excel 将选中统计定义覆盖的全量用例按模块导出：一个模块一个 xlsx，最终打包为单个 zip。
@@ -103,11 +105,32 @@ func ExportCaseStatistics2Excel(idStr, templateName, lang, screenshotMode, image
 	curTime := time.Now().Format("20060102150405")
 	entries := make(map[string]string) // zip 条目名 → 本地绝对路径
 	tempXlsx := make([]string, 0, len(order))
+	moduleExec := make(map[string]int)   // 模块已执行数
+	moduleUntest := make(map[string]int) // 模块未执行数
+	moduleImg := make(map[string]int)    // 模块截图文件数（仅 path/embed 模式）
 
 	for i, m := range order {
 		rows := moduleRows[m]
 		if len(rows) == 0 {
 			continue
+		}
+		// 汇总口径：已执行=非未执行（pass/part/fail/deprecated/unmerged），未执行=其余（untest/空）
+		exec, untest := 0, 0
+		for _, r := range rows {
+			if isUntestResult(r.TestResult) {
+				untest++
+			} else {
+				exec++
+			}
+		}
+		moduleExec[m] = exec
+		moduleUntest[m] = untest
+		if screenshotMode != "" {
+			img := 0
+			for _, r := range rows {
+				img += countScreenshotFiles(r.TestProcess)
+			}
+			moduleImg[m] = img
 		}
 		displayName := m
 		if lang != "" && lang != "zh-CN" {
@@ -145,6 +168,22 @@ func ExportCaseStatistics2Excel(idStr, templateName, lang, screenshotMode, image
 			if _, statErr := os.Stat(img.absPath); statErr == nil {
 				entries[img.entryName] = img.absPath
 			}
+		}
+	}
+
+	// 生成汇总表（一级/二级/三级三张表，从上到下），失败仅降级不阻断导出
+	l1Rows, l2Rows, l3Rows := buildCaseStatisticsSummaryTables(css, moduleRows, moduleExec, moduleUntest, moduleImg, lang)
+	if len(l1Rows)+len(l2Rows)+len(l3Rows) > 0 {
+		summaryBase := fmt.Sprintf("case_stat_summary_%s", curTime)
+		if summaryPath, serr := buildCaseStatisticsSummaryXlsx(l1Rows, l2Rows, l3Rows, lang, screenshotMode != "", summaryBase); serr != nil {
+			Logger.Error("生成汇总表失败: %v", serr)
+		} else {
+			summaryEntry := sanitizeDirName(TForLang("case_statistics.summary_sheet", lang)) + ".xlsx"
+			if _, exists := entries[summaryEntry]; exists {
+				summaryEntry = sanitizeDirName(TForLang("case_statistics.summary_sheet", lang)) + "_" + curTime + ".xlsx"
+			}
+			entries[summaryEntry] = summaryPath
+			tempXlsx = append(tempXlsx, summaryPath)
 		}
 	}
 
@@ -240,6 +279,216 @@ func zipMultipleFiles(fileName string, entries map[string]string) (err error) {
 		return
 	}
 	if err = fz.Close(); err != nil {
+		Logger.Error("%s", err)
+		return
+	}
+	return
+}
+
+// caseStatSummaryRow 汇总表一行（一级/二级/三级统计通用）
+type caseStatSummaryRow struct {
+	Level1     string // 一级菜单名
+	Level2     string // 二级菜单名（二/三级表使用）
+	Module     string // 三级模块名（仅三级表使用）
+	CaseCount  int
+	Executed   int
+	Untested   int
+	ImageCount int
+}
+
+// caseStatAgg 按菜单层级聚合的计数
+type caseStatAgg struct {
+	caseCount  int
+	executed   int
+	untested   int
+	imageCount int
+}
+
+// buildCaseStatisticsSummaryTables 按统计定义树形顺序聚合出三张表：
+// 一级菜单统计、二级菜单统计、三级菜单（模块）统计；跨勾选定义按勾选顺序，模块按首次出现去重。
+func buildCaseStatisticsSummaryTables(css []CaseStatistics, moduleRows map[string][]TestCaseExportRow, moduleExec, moduleUntest, moduleImg map[string]int, lang string) (l1Rows, l2Rows, l3Rows []caseStatSummaryRow) {
+	seen := make(map[string]bool) // 模块级去重（首次出现）
+	l1Agg := make(map[string]*caseStatAgg)
+	l2Agg := make(map[string]*caseStatAgg)
+	var l1Order, l2Order []string // l2Order 存 "l1\x00l2"
+
+	addAgg := func(agg map[string]*caseStatAgg, order *[]string, key string, cc, exec, untest, img int) {
+		if _, ok := agg[key]; !ok {
+			agg[key] = &caseStatAgg{}
+			*order = append(*order, key)
+		}
+		a := agg[key]
+		a.caseCount += cc
+		a.executed += exec
+		a.untested += untest
+		a.imageCount += img
+	}
+
+	for _, cs := range css {
+		def, err := ParseCaseStatisticsDefinition(cs.Definition)
+		if err != nil {
+			continue
+		}
+		for _, l1 := range def.Tree {
+			l1Name := GetCaseCountLocalized(strings.TrimSpace(l1.Name), lang)
+			// 直接挂在一级下的模块（无二级）
+			for _, m := range l1.Modules {
+				m = strings.TrimSpace(m)
+				if m == "" || seen[m] {
+					continue
+				}
+				rs := moduleRows[m]
+				if len(rs) == 0 {
+					continue
+				}
+				seen[m] = true
+				cc, exec, untest, img := len(rs), moduleExec[m], moduleUntest[m], moduleImg[m]
+				l3Rows = append(l3Rows, caseStatSummaryRow{Level1: l1Name, Module: GetCaseCountLocalized(m, lang), CaseCount: cc, Executed: exec, Untested: untest, ImageCount: img})
+				addAgg(l1Agg, &l1Order, l1Name, cc, exec, untest, img)
+			}
+			// 二级菜单及其下模块
+			for _, l2 := range l1.Children {
+				l2Name := GetCaseCountLocalized(strings.TrimSpace(l2.Name), lang)
+				for _, m := range l2.Modules {
+					m = strings.TrimSpace(m)
+					if m == "" || seen[m] {
+						continue
+					}
+					rs := moduleRows[m]
+					if len(rs) == 0 {
+						continue
+					}
+					seen[m] = true
+					cc, exec, untest, img := len(rs), moduleExec[m], moduleUntest[m], moduleImg[m]
+					l3Rows = append(l3Rows, caseStatSummaryRow{Level1: l1Name, Level2: l2Name, Module: GetCaseCountLocalized(m, lang), CaseCount: cc, Executed: exec, Untested: untest, ImageCount: img})
+					addAgg(l2Agg, &l2Order, l1Name+"\x00"+l2Name, cc, exec, untest, img)
+					addAgg(l1Agg, &l1Order, l1Name, cc, exec, untest, img)
+				}
+			}
+		}
+	}
+
+	for _, name := range l1Order {
+		a := l1Agg[name]
+		l1Rows = append(l1Rows, caseStatSummaryRow{Level1: name, CaseCount: a.caseCount, Executed: a.executed, Untested: a.untested, ImageCount: a.imageCount})
+	}
+	for _, key := range l2Order {
+		parts := strings.SplitN(key, "\x00", 2)
+		a := l2Agg[key]
+		l2Rows = append(l2Rows, caseStatSummaryRow{Level1: parts[0], Level2: parts[1], CaseCount: a.caseCount, Executed: a.executed, Untested: a.untested, ImageCount: a.imageCount})
+	}
+	return
+}
+
+// buildCaseStatisticsSummaryXlsx 生成「汇总」xlsx：从上到下依次为
+// 按一级菜单统计、按二级菜单统计、按三级菜单统计三张表，每张表末尾一行合计。
+// includeImages 为 true（导出截图 path/embed）时各表追加「图片数」列。
+func buildCaseStatisticsSummaryXlsx(l1Rows, l2Rows, l3Rows []caseStatSummaryRow, lang string, includeImages bool, baseName string) (xlsxPath string, err error) {
+	xlsxFile := excelize.NewFile()
+	sheet := "Sheet1"
+
+	titleStyle, _ := xlsxFile.NewStyle(`{"font":{"bold":true,"size":12}}`)
+	headerStyle, _ := xlsxFile.NewStyle(`{"fill":{"type":"pattern","color":["#4472C4"],"pattern":1},"font":{"bold":true,"color":"#FFFFFF"},"alignment":{"horizontal":"center","vertical":"center"}}`)
+	boldStyle, _ := xlsxFile.NewStyle(`{"font":{"bold":true}}`)
+
+	totalLabel := TForLang("case_statistics.summary_total", lang)
+
+	// 计数列头
+	countHeaders := []string{
+		TForLang("case_statistics.summary_case_count", lang),
+		TForLang("case_statistics.executed", lang),
+		TForLang("case_statistics.not_executed", lang),
+	}
+	if includeImages {
+		countHeaders = append(countHeaders, TForLang("case_statistics.summary_image_count", lang))
+	}
+
+	// rowValues 把一行按菜单层级数（1/2/3）展开为单元格值
+	rowValues := func(r caseStatSummaryRow, levels int) []interface{} {
+		var vals []interface{}
+		switch levels {
+		case 1:
+			vals = []interface{}{r.Level1}
+		case 2:
+			vals = []interface{}{r.Level1, r.Level2}
+		default:
+			vals = []interface{}{r.Level1, r.Level2, r.Module}
+		}
+		vals = append(vals, r.CaseCount, r.Executed, r.Untested)
+		if includeImages {
+			vals = append(vals, r.ImageCount)
+		}
+		return vals
+	}
+
+	// totalValues 计算一张表的合计行（首列填「合计」，其余菜单列留空）
+	totalValues := func(rows []caseStatSummaryRow, levels int) []interface{} {
+		var tc, te, tu, ti int
+		for _, r := range rows {
+			tc += r.CaseCount
+			te += r.Executed
+			tu += r.Untested
+			ti += r.ImageCount
+		}
+		vals := []interface{}{totalLabel}
+		for i := 1; i < levels; i++ {
+			vals = append(vals, "")
+		}
+		vals = append(vals, tc, te, tu)
+		if includeImages {
+			vals = append(vals, ti)
+		}
+		return vals
+	}
+
+	curRow := 1
+	// writeTable 写一张表：标题行 + 表头行 + 数据行 + 合计行；curRow 记录当前空闲行号
+	writeTable := func(title string, headers []string, rows []caseStatSummaryRow, levels int) {
+		if curRow > 1 {
+			curRow++ // 与上一张表之间空一行
+		}
+		// 标题（跨表宽合并）
+		xlsxFile.SetCellValue(sheet, "A"+fmt.Sprintf("%d", curRow), title)
+		if n := len(headers); n > 1 {
+			xlsxFile.MergeCell(sheet, "A"+fmt.Sprintf("%d", curRow), columnName(n-1)+fmt.Sprintf("%d", curRow))
+		}
+		xlsxFile.SetCellStyle(sheet, "A"+fmt.Sprintf("%d", curRow), columnName(len(headers)-1)+fmt.Sprintf("%d", curRow), titleStyle)
+		curRow++
+		// 表头
+		for c, h := range headers {
+			xlsxFile.SetCellValue(sheet, columnName(c)+fmt.Sprintf("%d", curRow), h)
+		}
+		xlsxFile.SetCellStyle(sheet, "A"+fmt.Sprintf("%d", curRow), columnName(len(headers)-1)+fmt.Sprintf("%d", curRow), headerStyle)
+		curRow++
+		// 数据行
+		for _, r := range rows {
+			for c, v := range rowValues(r, levels) {
+				xlsxFile.SetCellValue(sheet, columnName(c)+fmt.Sprintf("%d", curRow), v)
+			}
+			curRow++
+		}
+		// 合计行
+		if len(rows) > 0 {
+			for c, v := range totalValues(rows, levels) {
+				xlsxFile.SetCellValue(sheet, columnName(c)+fmt.Sprintf("%d", curRow), v)
+			}
+			xlsxFile.SetCellStyle(sheet, "A"+fmt.Sprintf("%d", curRow), columnName(len(headers)-1)+fmt.Sprintf("%d", curRow), boldStyle)
+			curRow++
+		}
+	}
+
+	// 表1：按一级菜单统计
+	h1 := append([]string{TForLang("case_statistics.level1", lang)}, countHeaders...)
+	writeTable(TForLang("case_statistics.summary_by_level1", lang), h1, l1Rows, 1)
+	// 表2：按二级菜单统计
+	h2 := append([]string{TForLang("case_statistics.level1", lang), TForLang("case_statistics.level2", lang)}, countHeaders...)
+	writeTable(TForLang("case_statistics.summary_by_level2", lang), h2, l2Rows, 2)
+	// 表3：按三级菜单统计
+	h3 := append([]string{TForLang("case_statistics.level1", lang), TForLang("case_statistics.level2", lang), TForLang("case_statistics.summary_module", lang)}, countHeaders...)
+	writeTable(TForLang("case_statistics.summary_by_level3", lang), h3, l3Rows, 3)
+
+	xlsxPath = fmt.Sprintf("%s/%s.xlsx", CaseFilePath, baseName)
+	if err = xlsxFile.SaveAs(xlsxPath); err != nil {
 		Logger.Error("%s", err)
 		return
 	}

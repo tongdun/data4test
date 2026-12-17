@@ -168,6 +168,41 @@ func T(key string, args ...interface{}) string {
 	return msg
 }
 
+// TForLang 按指定语种翻译系统文案（用于导出等需按语种取词的场景，不改动全局 translator）。
+// 先查目标语种，未命中回退 zh-CN，再回退 key 本身。
+func TForLang(key, lang string) string {
+	lang = normalizeLang(lang)
+	if msg := lookupSystemMessage(key, lang); msg != "" {
+		return msg
+	}
+	if lang != "zh-CN" {
+		if msg := lookupSystemMessage(key, "zh-CN"); msg != "" {
+			return msg
+		}
+	}
+	return key
+}
+
+// lookupSystemMessage 读取指定语种系统语言包并扁平化查找 key（纯函数，无全局状态）。
+func lookupSystemMessage(key, lang string) string {
+	file := "zh-CN.json"
+	if lang == "en" || lang == "en-US" {
+		file = "en-US.json"
+	}
+	filePath := fmt.Sprintf("%s/i18n/i18n_system/%s", BASEPATH, file)
+	data, err := ioutil.ReadFile(filePath)
+	if err != nil {
+		return ""
+	}
+	raw := make(map[string]interface{})
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return ""
+	}
+	msgs := make(map[string]string)
+	flattenJSON(raw, "", msgs)
+	return msgs[key]
+}
+
 // E 创建翻译后的错误
 func E(key string, args ...interface{}) error {
 	return fmt.Errorf(T(key, args...))

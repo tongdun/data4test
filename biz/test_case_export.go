@@ -254,6 +254,22 @@ func extractImgSrcs(raw string) []string {
 	return srcs
 }
 
+// extractScreenshotPaths 从 test_process 原始值解析截图引用路径列表：
+// 优先 HTML <img src>（粘贴图片），兼容旧 JSON 路径数组，兜底整串作为单一路径。
+func extractScreenshotPaths(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	var paths []string
+	if len(raw) > 0 {
+		paths = extractImgSrcs(raw)
+		if len(paths) == 0 {
+			if err := json.Unmarshal([]byte(raw), &paths); err != nil {
+				paths = []string{raw}
+			}
+		}
+	}
+	return paths
+}
+
 // resolveUploadFilePath 将图片引用解析为本地绝对路径：/case-images/xxx 映射到 CaseImageBasePath、/uploads/xxx 映射到 UploadBasePath，其余按相对路径兜底。
 // 保存时 src 经 url.PathEscape 编码，磁盘文件名为未编码形式，需反向解码后才能定位。
 func resolveUploadFilePath(ref string) string {
@@ -282,6 +298,18 @@ func resolveUploadFilePath(ref string) string {
 		return filepath.Join(UploadBasePath, rest)
 	}
 	return filepath.Join(UploadBasePath, ref)
+}
+
+// countScreenshotFiles 统计一条用例记录中磁盘上真实存在的截图文件数（与 path 模式打包判定一致）。
+func countScreenshotFiles(raw string) int {
+	n := 0
+	for _, p := range extractScreenshotPaths(raw) {
+		absPath := resolveUploadFilePath(p)
+		if _, statErr := os.Stat(absPath); statErr == nil {
+			n++
+		}
+	}
+	return n
 }
 
 // 图片命名方式（打包图片模式）
@@ -317,16 +345,7 @@ func resolveScreenshotValue(raw, screenshotMode, imageNameMode, excelType, host,
 		return "", nil
 	}
 	raw = strings.TrimSpace(raw)
-	var paths []string
-	if len(raw) > 0 {
-		// 优先从 HTML 提取 <img src>（粘贴图片）；兼容旧 JSON 路径数组
-		paths = extractImgSrcs(raw)
-		if len(paths) == 0 {
-			if err := json.Unmarshal([]byte(raw), &paths); err != nil {
-				paths = []string{raw}
-			}
-		}
-	}
+	paths := extractScreenshotPaths(raw)
 
 	if screenshotMode == "embed" {
 		if excelType == "office" {
