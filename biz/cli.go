@@ -942,7 +942,7 @@ func upsertCliConfigTx(tx *gorm.DB, cfg CliConfig, sysParam map[string]CliJSONFi
 			PrivateAppPrefix: string(cfg.Product.PrivateAppPrefix), PrivateParameter: string(cfg.Product.PrivateParameter), Remark: cfg.Product.Remark}
 
 		var dbProduct DbProduct
-		if err := tx.Table("product").Where("product = ?", p.Name).Find(&dbProduct).Error; err != nil {
+		if err := tx.Table("product").Where("product = ?", p.Name).Find(&dbProduct).Error; err != nil && !gorm.IsRecordNotFoundError(err) {
 			return fmt.Errorf("product[%s]: %w", p.Name, err)
 		}
 		if dbProduct.Name == "" {
