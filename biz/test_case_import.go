@@ -64,7 +64,7 @@ var sampleFieldValues = map[string]string{
 	"ext_info.note":   "首轮验证",
 }
 
-// normalizeTestResult 将导入的测试结果原始值归一化为系统标准值（中英文均支持，空值默认未测试）
+// normalizeTestResult 将导入的测试结果原始值归一化为系统标准值（中英文均支持；空值原样返回，由入库阶段决定默认「未测试」）
 func normalizeTestResult(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "pass", "通过", "passed", "成功":
@@ -78,7 +78,7 @@ func normalizeTestResult(value string) string {
 	case "unmerged", "暂未合入", "未合入":
 		return "unmerged"
 	case "":
-		return "untest"
+		return ""
 	default:
 		return value
 	}
@@ -638,7 +638,10 @@ func TestCaseImportConfirm(importId, mode, userName string) (err error) {
 	for _, item := range result.Cases {
 		key := item.CaseNumber + "|" + item.Module
 		if !conflictSet[key] {
-			// 无冲突：直接插入
+			// 无冲突：直接插入；未提供测试结果时默认「未测试」
+			if item.TestResult == "" {
+				item.TestResult = "untest"
+			}
 			if cerr := models.Orm.Table("test_case").Create(&item).Error; cerr != nil {
 				Logger.Error("create test_case failed: %s, %s", item.CaseNumber, cerr)
 				continue

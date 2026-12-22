@@ -50,6 +50,134 @@
 - 生成的模板中的示例行（用例编号以「示例」开头）导入时自动跳过
 - 可对未填写的字段统一填写默认值，导入时统一生效
 
+###### 覆盖模式流程图
+
+覆盖模式是「部分更新」：只把文件里有值的字段写回库，空值/未映射的字段不动，避免清掉库里的已有数据。
+
+```mermaid
+flowchart TD
+    Start["上传 Excel + 选择模板"] --> Check["阶段一：TestCaseImportCheck 检查"]
+    Check --> Parse["解析表头 → fieldCol 映射<br/>逐行取值：Excel 值 → 统一默认值 → 空"]
+    Parse --> Conflict{"按 case_number + module 查库<br/>是否冲突"}
+    Conflict -- "否" --> New["标记为新用例 NewCount++"]
+    Conflict -- "是" --> Mark["记入 Conflicts"]
+    New --> Save["保存临时 JSON import_case_id.json"]
+    Mark --> Save
+    Save --> Confirm["阶段二：TestCaseImportConfirm 确认"]
+    Confirm --> Mode{"导入模式 mode"}
+    Mode -- "cancel" --> Cancel["删除临时文件，取消导入"]
+    Mode -- "skip / overwrite" --> Loop["遍历 result.Cases"]
+    Loop --> InConflict{"该用例在冲突集合中？"}
+    InConflict -- "否" --> Insert["Create 直接插入新用例"]
+    InConflict -- "是" --> IsOverwrite{"mode == overwrite？"}
+    IsOverwrite -- "否（skip）" --> Skip["跳过 skippedCount++"]
+    IsOverwrite -- "是（overwrite）" --> Build["遍历 caseImportFields<br/>构造 updates 映射"]
+    Build --> HasValue{"字段值非空？"}
+    HasValue -- "否" --> Keep["不写入，保留库内旧值"]
+    HasValue -- "是" --> Put["updates[field] = 值"]
+    Keep --> TestProcess["test_process 非空则一并写入"]
+    Put --> TestProcess
+    TestProcess --> Any{"updates 非空？"}
+    Any -- "否" --> NoOp["不执行更新"]
+    Any -- "是" --> Update["Updates 按 case_number + module 定位<br/>只更新 updates 中的列"]
+    Update --> Done["overwriteCount++"]
+    NoOp --> Done
+    Insert --> Finish["记录日志，删除临时文件"]
+    Skip --> Finish
+    Done --> Finish
+```
+
+###### 覆盖模式流程图（ASCII）
+
+```text
+                        上传 Excel + 选择模板
+                                  │
+                                  ▼
+              ┌──────────────────────────────────┐
+              │ 阶段一  TestCaseImportCheck 检查   │
+              │ · 解析表头 → fieldCol 映射          │
+              │ · 逐行取值：Excel值→默认值→空       │
+              │ · 查冲突：case_number + module     │
+              └─────────────────┬────────────────┘
+                                │
+                                ▼
+              ┌──────────────────────────────────┐
+              │ 保存临时 JSON import_case_id.json  │
+              └─────────────────┬────────────────┘
+                                │
+                                ▼
+              ┌──────────────────────────────────┐
+              │ 阶段二  TestCaseImportConfirm 确认 │
+              └─────────────────┬────────────────┘
+                                │
+                              mode 导入模式
+              ┌─────────────────┼──────────────────┐
+           cancel             skip             overwrite
+              │                 │                  │
+              ▼                 ▼                  │
+        ┌───────────┐   ┌───────────────┐          │
+        │ 取消导入    │   │ 遍历 result   │          │
+        │ 删除临时文件 │   │ Cases         │          │
+        └─────┬─────┘   └───────┬───────┘          │
+              │                 ▼                  │
+              │     ┌────────────────────┐         │
+              │     │ 该用例在冲突集合中？ │         │
+              │     └───┬────────────┬───┘         │
+              │      否 │            │ 是          │
+              │         ▼            ▼             │
+              │   ┌──────────┐ ┌────────────────┐  │
+              │   │ Create    │ │ mode==overwrite│  │
+              │   │ 直接插入   │ └───┬────────┬───┘  │
+              │   └────┬─────┘  否 │        │ 是   │
+              │        │   ┌──────▼────┐   ▼      │
+              │        │   │ 跳过        │ ┌─────────────────────┐
+              │        │   │ skipped++  │ │遍历 caseImportFields │
+              │        │   └─────┬──────┘ │构造 updates          │
+              │        │         │        └──────────┬──────────┘
+              │        │         │                   ▼
+              │        │         │         ┌────────────────┐
+              │        │         │         │ 字段值非空？     │
+              │        │         │         └───┬────────┬───┘
+              │        │         │          否 │        │ 是
+              │        │         │             ▼        ▼
+              │        │         │       ┌────────┐ ┌──────────────┐
+              │        │         │       │ 不写入  │ │ updates[f]=值 │
+              │        │         │       │ 保留旧值│ └──────┬───────┘
+              │        │         │       └───┬────┘        │
+              │        │         │           └──────┬─────┘
+              │        │         │                  ▼
+              │        │         │      ┌──────────────────────┐
+              │        │         │      │ test_process 非空则写  │
+              │        │         │      └──────────┬───────────┘
+              │        │         │                 ▼
+              │        │         │       ┌────────────────┐
+              │        │         │       │ updates 非空？   │
+              │        │         │       └───┬────────┬───┘
+              │        │         │        否 │        │ 是
+              │        │         │           ▼        ▼
+              │        │         │      ┌──────┐ ┌───────────────────┐
+              │        │         │      │ 不更新│ │ Updates 按编号+模块 │
+              │        │         │      └──┬───┘ │ 只更新 updates 列   │
+              │        │         │         │     └─────────┬─────────┘
+              │        │         │         │               ▼
+              │        │         │         │        overwriteCount++
+              │        │         │         └───────────┬───┘
+              │        │         │                     │
+              └────────┴─────────┴─────────────────────┘
+                                    │
+                                    ▼
+                     ┌──────────────────────────┐
+                     │ 记录日志，删除临时文件      │
+                     └──────────────────────────┘
+```
+
+要点：
+
+- 冲突键 = `case_number + module`，两者都匹配才判定为「已存在」。
+- 覆盖只写「Excel 有值 / 统一填写默认值」的字段；未映射或空值的字段跳过，库内旧值保留。
+- `test_result` 空值不再归一化为 `untest`，避免覆盖时把原有结果重置为「未测试」。
+- `priority` 不做归一化，`P2` 导出为 `P2`、写回仍为 `P2`。
+
 #### 导出用例
 
 ##### 导出Markdown / XMind

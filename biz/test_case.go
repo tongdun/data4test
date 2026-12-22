@@ -537,7 +537,7 @@ func appendTestCaseResultHistory(history, oldResult, oldExecutor, oldTime string
 // BatchUpdateTestCase 批量修改选中用例；空字符串表示不修改该字段。
 // extInfo 为扩展信息 YAML 补丁：逐键合并（无则新增、有则覆盖、空值跳过）。
 // test_result 变化时沿用单条编辑的历史记录逻辑（追加旧结果 + 自动记录执行者/时间）。
-func BatchUpdateTestCase(ids []string, module, product, testResult, introVersion, funDeveloper, caseDesigner, caseExecutor, testTime, userName, extInfo string) (err error) {
+func BatchUpdateTestCase(ids []string, module, product, priority, testResult, introVersion, funDeveloper, caseDesigner, caseExecutor, testTime, userName, extInfo string) (err error) {
 	for _, id := range ids {
 		id = strings.TrimSpace(id)
 		if id == "" {
@@ -564,6 +564,9 @@ func BatchUpdateTestCase(ids []string, module, product, testResult, introVersion
 		}
 		if product != "" {
 			updates["product"] = product
+		}
+		if priority != "" {
+			updates["priority"] = priority
 		}
 		if introVersion != "" {
 			updates["intro_version"] = introVersion

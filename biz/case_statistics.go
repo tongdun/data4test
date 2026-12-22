@@ -763,16 +763,25 @@ func buildCaseStatPlanProgress(plan CaseStatisticsPlan, rows []caseStatRow, tota
 	}
 
 	// 实际每日执行量 + 已完成(已执行)用例数
+	// 早于计划开始日已执行的用例单独累计为 preStart，稍后并入首个工作日，
+	// 避免其 test_time 日期落在 [start,end] 窗口之外而被漏计。
 	actualDaily := map[string]int{}
 	executed := 0
+	preStart := 0
 	for _, r := range rows {
 		if isUntestResult(r.TestResult) {
 			continue
 		}
 		executed++
 		t := strings.TrimSpace(r.TestTime)
-		if len(t) >= len("2006-01-02") {
-			actualDaily[t[:10]]++
+		if len(t) < len("2006-01-02") {
+			continue
+		}
+		date := t[:10]
+		if date < startStr {
+			preStart++
+		} else {
+			actualDaily[date]++
 		}
 	}
 
@@ -780,24 +789,30 @@ func buildCaseStatPlanProgress(plan CaseStatisticsPlan, rows []caseStatRow, tota
 	progress.Enabled = true
 	progress.WorkDays = workDays
 	var planCum, actCum int
+	preStartAdded := false
 	for d := start; !d.After(end); d = d.AddDate(0, 0, 1) {
 		dateStr := d.Format("2006-01-02")
 		work := caseStatPlanIsWorkDay(d, plan.RestMode, holidays, workdays)
 		pd, ad := 0, 0
 		if work {
 			pd = daily
-			ad = actualDaily[dateStr]
 			planCum += pd
 			if planCum > totalCases {
 				planCum = totalCases
 			}
-			actCum += ad
-			if actCum > totalCases {
-				actCum = totalCases
-			}
 			if progress.PlannedFinishDate == "" && planCum >= totalCases {
 				progress.PlannedFinishDate = dateStr
 			}
+		}
+		// 实际：每天（含休息日）累计当天执行量；提前执行量并入首个工作日
+		ad = actualDaily[dateStr]
+		if work && !preStartAdded {
+			ad += preStart
+			preStartAdded = true
+		}
+		actCum += ad
+		if actCum > totalCases {
+			actCum = totalCases
 		}
 		progress.Points = append(progress.Points, CaseStatPlanPoint{
 			Date:         dateStr,
@@ -807,15 +822,6 @@ func buildCaseStatPlanProgress(plan CaseStatisticsPlan, rows []caseStatRow, tota
 			PlannedCum:   planCum,
 			ActualCum:    actCum,
 		})
-	}
-	// 实际累计曲线仅在工作日推进，无时间戳/休息日/窗口外的已执行用例未体现在曲线中，
-	// 补齐到最后一个点，保证曲线终点与执行进度一致（同样受总量上限约束）
-	if len(progress.Points) > 0 {
-		lastCum := executed
-		if lastCum > totalCases {
-			lastCum = totalCases
-		}
-		progress.Points[len(progress.Points)-1].ActualCum = lastCum
 	}
 	if totalCases > 0 {
 		progress.Progress = float64(executed) / float64(totalCases) * 100

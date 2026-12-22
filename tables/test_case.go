@@ -339,6 +339,19 @@ $(function () {
 		panel.AddField(biz.T("common.product_line"), "product", db.Varchar, form.SelectSingle).
 			FieldOptions(append(types.FieldOptions{{Value: "", Text: biz.T("test_case.no_change")}}, products...)).
 			FieldDefault("")
+		panel.AddField(biz.T("common.case_level"), "priority", db.Varchar, form.SelectSingle).
+			FieldOptions(types.FieldOptions{
+				{Value: "", Text: biz.T("test_case.no_change")},
+				{Value: "高", Text: biz.T("priority.high")},
+				{Value: "中", Text: biz.T("priority.medium")},
+				{Value: "低", Text: biz.T("priority.low")},
+				{Value: "P1", Text: "P1"},
+				{Value: "P2", Text: "P2"},
+				{Value: "P3", Text: "P3"},
+				{Value: "P4", Text: "P4"},
+				{Value: "P5", Text: "P5"},
+			}).
+			FieldDefault("")
 		panel.AddField(biz.T("common.test_result"), "test_result", db.Varchar, form.SelectSingle).
 			FieldOptions(types.FieldOptions{
 				{Value: "", Text: biz.T("test_case.no_change")},
