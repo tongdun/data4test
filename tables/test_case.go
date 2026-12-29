@@ -650,7 +650,8 @@ $(function () {
 	detail.AddField(biz.T("common.product_line"), "product", db.Varchar)
 	detail.AddField(biz.T("common.remark"), "remark", db.Varchar).
 		FieldDisplay(caseFieldDisplay(dataLocale, "remark", false))
-	detail.AddField(biz.T("test_case.test_process"), "test_process", db.Longtext)
+	detail.AddField(biz.T("test_case.test_process"), "test_process", db.Longtext).
+		FieldDisplay(testProcessDetailDisplay)
 	detail.AddField(biz.T("test_case.ext_info"), "ext_info", db.Longtext).
 		FieldDisplay(multilineDisplay)
 
@@ -690,6 +691,17 @@ func caseFieldDisplay(dataLocale, field string, html bool) func(types.FieldModel
 // multilineDisplay 将 Longtext 字段按原格式换行显示：先 HTML 转义防注入，再把 \n 转 <br/>
 func multilineDisplay(model types.FieldModel) interface{} {
 	return template.HTML(strings.ReplaceAll(template.HTMLEscapeString(rowString(model.Value)), "\n", "<br/>"))
+}
+
+// testProcessDetailDisplay 渲染测试过程富文本：包进定宽容器，让宽图 max-width:100% 自适应，
+// 避免详情页（无 wangeditor 样式）中宽图按原始像素撑破容器被裁切；超宽内容兜底可横向滚动。
+func testProcessDetailDisplay(model types.FieldModel) interface{} {
+	raw := rowString(model.Value)
+	if raw == "" {
+		return ""
+	}
+	return template.HTML(`<div class="test-process-detail" style="max-width:100%;overflow-x:auto;word-break:break-word;">
+<style>.test-process-detail img{max-width:100%;height:auto;}</style>` + raw + `</div>`)
 }
 
 // resultHistoryDisplay 渲染结果历史：HTML 表格，结果枚举按当前语言翻译
