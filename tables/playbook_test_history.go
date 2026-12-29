@@ -361,13 +361,7 @@ hd.parentNode.appendChild(btn);
 	detail.AddField(biz.T("dashboard.task_id"), "task_id", db.Varchar)
 	detail.AddField(biz.T("common.data_file_list"), "data_file_list", db.Longtext).
 		FieldDisplay(func(model types.FieldModel) interface{} {
-			items := strings.Split(model.Value, ",")
-			for i, it := range items {
-				it = strings.TrimSpace(it)
-				base := biz.GetHistoryDataDirName(it)
-				items[i] = biz.GetDataLocalized(base, dataLocale) + it[len(base):]
-			}
-			return strings.Join(items, ",<br>")
+			return biz.GetHistoryDataLinkByDataStr(model.Value, dataLocale)
 		})
 	detail.AddField(biz.T("common.last_file"), "last_file", db.Varchar).
 		FieldDisplay(func(model types.FieldModel) interface{} {

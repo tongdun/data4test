@@ -1,5 +1,6 @@
 #### 2026年12月29日
 1、[Bug] 修复测试用例详情页测试过程富文本宽图无法完整查看：详情页无 wangeditor 样式约束，图片按原始像素宽度撑破容器被裁切；现为 test_process 详情字段加 FieldDisplay，包进 max-width:100% 自适应容器（超宽内容兜底可横向滚动）
+2、[Bug] 修复场景测试历史详情页数据文件列表不可点击跳转：详情页 data_file_list 字段只做本地化拼接、未生成链接，与列表页行为不一致；现复用 GetHistoryDataLinkByDataStr 生成可跳转超链
 
 #### 2026年12月22日
 1、[Bug] 修复 CLI run 同步 env_config.yaml 环境时首次遇到新环境报「record not found」：product 表用 Find(&结构体) 查重，GORM v1 下查不到记录会返回 ErrRecordNotFound 被当成致命错误直接返回，创建分支永远走不到；现忽略 record not found，恢复「不存在则创建」
